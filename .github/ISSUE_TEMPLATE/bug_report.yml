@@ -1,0 +1,31 @@
+name: Bug report
+description: The build fails, or the binary crashes or misbehaves
+labels: [bug]
+body:
+  - type: input
+    id: release
+    attributes:
+      label: Release or commit
+      placeholder: php-8.6.1-1
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options: [windows-x64, linux-x64, linux-arm64, macos-arm64]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you ran, what you expected and what you got. Include the output of `php tests/check.php` if the binary starts.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: For build failures, the matching file in `work/log`. For crashes, the crash dump or stack trace.
+      render: text

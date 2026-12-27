@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.cmd text eol=crlf
+
+# Kept byte for byte: their test suites compare output exactly.
+extensions/** -text
