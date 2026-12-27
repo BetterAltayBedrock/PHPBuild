@@ -15,4 +15,4 @@ Upstream archived these repositories, so BetterAltay maintains its own copies he
 - Two `chunkutils2` tests accept the anonymous class name as PHP 8.6 prints it.
 - `leveldb` no longer carries its generated `doc` folder.
 
-Extensions that are still maintained elsewhere are not copied. They are pinned in [`sources.lock`](../sources.lock).
+Extensions that are still maintained elsewhere are not copied. They are pinned in [`sources.lock`](../sources.lock), with any fixes in [`patches`](../patches).
