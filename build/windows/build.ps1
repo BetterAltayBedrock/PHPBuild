@@ -75,6 +75,10 @@ Invoke-Parallel ($lock.Values | Where-Object kind -eq "git" | ForEach-Object {
         $d = "$Work\src\$($_.name)"
         @{ name = "git-$($_.name)"; exe = "cmd.exe"; args = "/c git init -q $d && cd /d $d && git config core.autocrlf false && git fetch -q --depth 1 $($_.url) $($_.hash) && git checkout -q FETCH_HEAD && git submodule update -q --init --recursive --depth 1" }
     })
+Get-ChildItem "$Root\patches\*.patch" | ForEach-Object {
+    git -C "$Work\src\$($_.BaseName)" apply $_.FullName
+    if ($LASTEXITCODE) { throw "Could not apply $($_.Name)" }
+}
 Get-ChildItem "$Root\extensions" -Directory | ForEach-Object { Copy-Item -Recurse $_.FullName "$Work\src\$($_.Name)" }
 
 Write-Host "Building libraries"

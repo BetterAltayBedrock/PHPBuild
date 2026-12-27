@@ -63,10 +63,15 @@ sha256() {
 
 # Runs a function with its output in a log, and shows the end of that log if it fails.
 step() {
-	local name="$1" start=$SECONDS
+	local name="$1" start=$SECONDS status
 	shift
 	printf '  %-18s' "$name"
-	if (set -e; "$@") >"$LOGS/$name.log" 2>&1; then
+	# Not written as "if (...)", because bash ignores set -e inside a condition.
+	set +e
+	(set -e; "$@") >"$LOGS/$name.log" 2>&1
+	status=$?
+	set -e
+	if [ $status -eq 0 ]; then
 		echo "ok ($((SECONDS - start))s)"
 		return
 	fi
@@ -93,6 +98,7 @@ fetch() {
 		git fetch -q --depth 1 "$url" "$hash"
 		git -c advice.detachedHead=false checkout -q FETCH_HEAD
 		git submodule update -q --init --recursive --depth 1
+		if [ -f "$ROOT/patches/$name.patch" ]; then git apply "$ROOT/patches/$name.patch"; fi
 		return
 	fi
 	file="$WORK/downloads/$name-$version.${url##*.}"

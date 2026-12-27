@@ -8,6 +8,7 @@
 | `build/windows`, `build/unix` | Build scripts |
 | `config` | The `php.ini` that ships with the binary |
 | `extensions` | Extensions maintained here because upstream archived them |
+| `patches` | Fixes applied to a `git` entry of `sources.lock`, as `<name>.patch` |
 | `tests` | Checks that run against the finished binary |
 
 ## Tests
