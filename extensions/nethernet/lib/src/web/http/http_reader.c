@@ -1,23 +1,16 @@
 /*
- * Copyright 2026 https://github.com/BetterAltayBedrock by JoseLuisHD
+ * PHPBuild - PHP binaries and extensions for BetterAltay
+ * https://github.com/BetterAltayBedrock/PHPBuild
  *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
+ * Copyright (c) 2026 The BetterAltay contributors
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * SPDX-License-Identifier: Apache-2.0
+ * See the LICENSE file for the full license text.
  */
 
 /**
  * @file http_reader.c
  * @brief Incremental reader of one HTTP/1.1 message.
- * @author https://github.com/BetterAltayBedrock by JoseLuisHD
  */
 
 #include "web/http/http_reader.h"
@@ -102,7 +95,8 @@ static size_t reader_find_line(const char *text, const size_t start, const size_
 static bool reader_is_token_char(const char character)
 {
     return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') ||
-           (character >= '0' && character <= '9') || strchr("!#$%&'*+-.^_`|~", character) != NULL;
+           (character >= '0' && character <= '9') ||
+           (character != '\0' && strchr("!#$%&'*+-.^_`|~", character) != NULL);
 }
 
 static bool reader_parse_version(const nethernet_text_view view, uint8_t *out_minor)
@@ -435,6 +429,12 @@ static nethernet_status reader_parse(nethernet_http_reader *reader)
     nethernet_status status = NETHERNET_STATUS_OK;
 
     if (progress->head_size == 0) {
+        /* A client that tries TLS first waits for a refusal before it tries plain HTTP. */
+        if (reader->kind == NETHERNET_HTTP_READ_REQUEST && reader->size > 0 &&
+            !reader_is_token_char((char)reader->buffer[0])) {
+            return NETHERNET_STATUS_MALFORMED;
+        }
+
         reader_locate_head(reader);
 
         if (progress->head_size == 0) {

@@ -1,23 +1,16 @@
 /*
- * Copyright 2026 https://github.com/BetterAltayBedrock by JoseLuisHD
+ * PHPBuild - PHP binaries and extensions for BetterAltay
+ * https://github.com/BetterAltayBedrock/PHPBuild
  *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
+ * Copyright (c) 2026 The BetterAltay contributors
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * SPDX-License-Identifier: Apache-2.0
+ * See the LICENSE file for the full license text.
  */
 
 /**
  * @file tls_stream.c
  * @brief TLS over a TCP stream.
- * @author https://github.com/BetterAltayBedrock by JoseLuisHD
  */
 
 #include "security/tls/tls_stream.h"
@@ -112,6 +105,13 @@ static void tls_stream_fail(nethernet_tls_stream *stream, const nethernet_status
     tls_stream_report(stream, reason);
 }
 
+/* The TLS library also asks for more input after a session ticket, with the records behind it still unread: they must
+ * not wait for the next arrival, which may be the reset of a server that already answered. */
+static bool tls_stream_has_input(const nethernet_tls_stream *stream)
+{
+    return stream->input_offset < stream->input_size;
+}
+
 static void tls_stream_progress(nethernet_tls_stream *stream)
 {
     if (!stream->established) {
@@ -144,7 +144,9 @@ static void tls_stream_progress(nethernet_tls_stream *stream)
                 stream->events.on_data(stream->context, plaintext, (size_t)result);
             }
         } else if (result == MBEDTLS_ERR_SSL_WANT_READ || result == MBEDTLS_ERR_SSL_WANT_WRITE) {
-            return;
+            if (result == MBEDTLS_ERR_SSL_WANT_WRITE || !tls_stream_has_input(stream)) {
+                return;
+            }
         } else if (result != MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET) {
             tls_stream_fail(stream, result == 0 || result == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY
                                         ? NETHERNET_STATUS_CLOSED

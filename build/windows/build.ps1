@@ -1,3 +1,11 @@
+# PHPBuild - PHP binaries and extensions for BetterAltay
+# https://github.com/BetterAltayBedrock/PHPBuild
+#
+# Copyright (c) 2026 The BetterAltay contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+# See the LICENSE file for the full license text.
+
 <#
 .SYNOPSIS
 Builds the Windows x64 PHP binary for BetterAltay.
@@ -60,7 +68,7 @@ function Invoke-Parallel($jobs) {
 Write-Host "Downloading"
 $archives = @($lock.Values | Where-Object kind -eq "archive")
 Invoke-Parallel ($archives | ForEach-Object { @{ name = "get-$($_.name)"; exe = "$env:SystemRoot\System32\curl.exe"; args = "-fsSL --retry 3 -o `"$($_.file)`" `"$($_.url)`"" } })
-$unpackTo = @{ "php-windows" = $Out; "php-devel" = "$Work\tmp"; "parallel-windows" = "$Work\tmp\parallel"; "openssl-windows" = "$Work\deps"; "zlib-windows" = "$Work\deps"; "cmake" = "$Work\tmp\cmake"; "mbedtls" = "$Work\src" }
+$unpackTo = @{ "php-windows" = $Out; "php-devel" = "$Work\tmp"; "pthreads-windows" = "$Work\tmp\pthreads"; "openssl-windows" = "$Work\deps"; "zlib-windows" = "$Work\deps"; "cmake" = "$Work\tmp\cmake"; "mbedtls" = "$Work\src" }
 foreach ($a in $archives) {
     if ((Get-FileHash $a.file -Algorithm SHA256).Hash -ne $a.hash) { throw "SHA-256 mismatch: $($a.name)" }
     New-Item -ItemType Directory -Force $unpackTo[$a.name] | Out-Null
@@ -69,6 +77,7 @@ foreach ($a in $archives) {
 }
 Copy-Item -Recurse "$Work\tmp\php-*-devel-*\*" "$Work\devel"
 Rename-Item (Get-Item "$Work\src\mbedtls-*").FullName "mbedtls"
+Copy-Item -Recurse -Force "$Work\tmp\pthreads\include", "$Work\tmp\pthreads\lib", "$Work\tmp\pthreads\bin" $Work\deps
 $cmake = (Get-Item "$Work\tmp\cmake\cmake-*\bin\cmake.exe").FullName
 
 Write-Host "Fetching sources"
@@ -107,15 +116,14 @@ $exts = [ordered]@{
     yaml        = '"--with-yaml=shared"'
     libdeflate  = '"--with-libdeflate=shared"'
     crypto      = '"--with-crypto=shared"'
+    parallel    = '"--with-parallel=shared"'
     nethernet   = "`"--with-nethernet=shared,$deps`""
 }
 Invoke-Parallel ($exts.Keys | ForEach-Object { @{ name = "ext-$_"; exe = "cmd.exe"; args = "/c $PSScriptRoot\build-ext.cmd `"$vs\VC\Auxiliary\Build\vcvars64.bat`" $Work $_ $Out $($exts[$_])" } })
 
 Write-Host "Installing"
 foreach ($e in $exts.Keys) { Copy-Item "$Work\src\$e\x64\Release_TS\php_$e.dll" "$Out\ext\" }
-Copy-Item "$Work\tmp\parallel\php_parallel-*.dll" "$Out\ext\php_parallel.dll"
-Copy-Item "$Work\tmp\parallel\pthreadVC3.dll" $Out
-"deflate", "leveldb", "yaml" | ForEach-Object { Copy-Item "$deps\bin\$_.dll" $Out }
+"deflate", "leveldb", "pthreadVC3", "yaml" | ForEach-Object { Copy-Item "$deps\bin\$_.dll" $Out }
 [IO.File]::WriteAllText("$Out\php.ini", [IO.File]::ReadAllText("$Root\config\php.ini") + [IO.File]::ReadAllText("$Root\config\windows.ini"))
 
 New-Item -ItemType Directory "$Out\licenses" | Out-Null
@@ -123,7 +131,7 @@ Copy-Item "$Work\src\nethernet\NOTICE" "$Out\licenses\nethernet-NOTICE.txt"
 foreach ($n in @($exts.Keys) + @($libs.Keys) + "mbedtls") {
     Get-ChildItem "$Work\src\$n" -File | Where-Object Name -match "^(LICEN[SC]E|COPYING)" | Select-Object -First 1 | ForEach-Object { Copy-Item $_.FullName "$Out\licenses\$n.txt" }
 }
-Get-ChildItem "$Work\tmp\parallel" -File | Where-Object Name -match "^LICEN" | ForEach-Object { Copy-Item $_.FullName "$Out\licenses\parallel-$($_.Name)" }
+Copy-Item "$Work\tmp\pthreads\LICENSE" "$Out\licenses\pthreads.txt"
 
 & "$Out\php.exe" "$Root\tests\check.php"
 if ($LASTEXITCODE) { throw "The finished binary failed its check." }

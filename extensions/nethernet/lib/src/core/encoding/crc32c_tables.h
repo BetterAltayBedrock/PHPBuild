@@ -1,24 +1,17 @@
 /*
- * Copyright 2026 https://github.com/BetterAltayBedrock by JoseLuisHD
+ * PHPBuild - PHP binaries and extensions for BetterAltay
+ * https://github.com/BetterAltayBedrock/PHPBuild
  *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
+ * Copyright (c) 2026 The BetterAltay contributors
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * SPDX-License-Identifier: Apache-2.0
+ * See the LICENSE file for the full license text.
  */
 
 /**
  * @file crc32c_tables.h
  * @brief Tables of the CRC32c checksum (reflected polynomial 0x82f63b78) for eight bytes a step; included by crc32c.c
  *        alone. The entry of a byte in table n is its contribution when n more bytes follow in the same step.
- * @author https://github.com/BetterAltayBedrock by JoseLuisHD
  */
 
 #ifndef NETHERNET_CORE_ENCODING_CRC32C_TABLES_H

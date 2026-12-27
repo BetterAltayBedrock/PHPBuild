@@ -1,23 +1,16 @@
 /*
- * Copyright 2026 https://github.com/BetterAltayBedrock by JoseLuisHD
+ * PHPBuild - PHP binaries and extensions for BetterAltay
+ * https://github.com/BetterAltayBedrock/PHPBuild
  *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
+ * Copyright (c) 2026 The BetterAltay contributors
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * SPDX-License-Identifier: Apache-2.0
+ * See the LICENSE file for the full license text.
  */
 
 /**
  * @file http_message.h
  * @brief Parsed HTTP/1.1 request or response whose texts point into the reader's buffer.
- * @author https://github.com/BetterAltayBedrock by JoseLuisHD
  */
 
 #ifndef NETHERNET_WEB_HTTP_HTTP_MESSAGE_H
@@ -75,6 +68,9 @@ typedef struct nethernet_http_message {
  * @return Value, or a view with null data when absent.
  */
 nethernet_text_view nethernet_http_message_header(const nethernet_http_message *message, const char *name);
+
+/** @brief Returns the target of a request without its query. */
+nethernet_text_view nethernet_http_message_path(const nethernet_http_message *message);
 
 /** @brief Returns true when a text can be the value of a header field: no control character except the tab. */
 bool nethernet_http_is_field_value(nethernet_text_view value);

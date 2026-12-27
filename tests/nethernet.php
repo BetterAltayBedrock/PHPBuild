@@ -1,6 +1,16 @@
 <?php
 
 /*
+ * PHPBuild - PHP binaries and extensions for BetterAltay
+ * https://github.com/BetterAltayBedrock/PHPBuild
+ *
+ * Copyright (c) 2026 The BetterAltay contributors
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ * See the LICENSE file for the full license text.
+ */
+
+/*
  * Runs a NetherNet server in one thread and its clients in others, with the server restarted every round, and checks
  * that every message comes back unchanged. Usage: nethernet.php [rounds] [clients]
  */

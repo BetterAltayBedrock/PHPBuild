@@ -1,23 +1,16 @@
 /*
- * Copyright 2026 https://github.com/BetterAltayBedrock by JoseLuisHD
+ * PHPBuild - PHP binaries and extensions for BetterAltay
+ * https://github.com/BetterAltayBedrock/PHPBuild
  *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
+ * Copyright (c) 2026 The BetterAltay contributors
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * SPDX-License-Identifier: Apache-2.0
+ * See the LICENSE file for the full license text.
  */
 
 /**
  * @file listener_join.c
  * @brief Endpoint signaling on the listener: announcement, join requests and answers built on the session's worker.
- * @author https://github.com/BetterAltayBedrock by JoseLuisHD
  */
 
 #include <stdio.h>
@@ -28,9 +21,11 @@
 #include "api/session/session_control.h"
 #include "core/base/container_of.h"
 #include "core/encoding/bounded_text.h"
+#include "core/log/log_fields.h"
 #include "core/memory/allocation.h"
 #include "core/timing/monotonic_clock/monotonic_clock.h"
 #include "core/timing/timer_wheel.h"
+#include "platform/runtime/runtime_access.h"
 #include "platform/runtime/worker.h"
 #include "security/identity/identity_assertion.h"
 #include "signaling/endpoint/endpoint_names.h"
@@ -38,9 +33,10 @@
 #include "transport/sdp/sdp_description.h"
 #include "web/http/http_names.h"
 
-#define LISTENER_JOIN_PREFIX  NETHERNET_ENDPOINT_PATH_JOIN "/"
-#define LISTENER_CLAIMS_LIMIT 8193u /**< Longest player claims reported, with their terminator. */
-#define LISTENER_PARK         1u
+#define LISTENER_JOIN_PREFIX        NETHERNET_ENDPOINT_PATH_JOIN "/"
+#define LISTENER_CLAIMS_LIMIT       8193u /**< Longest player claims reported, with their terminator. */
+#define LISTENER_ANNOUNCEMENT_LIMIT 2048u /**< Largest body of the server description. */
+#define LISTENER_PARK               1u
 
 /** @brief Join waiting for a download of the service keys. */
 struct nethernet_listener_parked_join {
@@ -298,6 +294,18 @@ static bool join_may_wait(const nethernet_listener *listener)
            nethernet_service_key_cache_request_refresh(listener->key_cache);
 }
 
+/* The player joins without claims, as if it had sent no identity: the operator needs to know that it did. */
+static void join_log_unchecked_identity(const nethernet_listener *listener, const nethernet_status status)
+{
+    nethernet_log_category *const category = nethernet_runtime_log_category(listener->runtime, NETHERNET_LOG_LISTENER);
+
+    if (nethernet_log_enabled(category, NETHERNET_LOG_LEVEL_WARNING)) {
+        NETHERNET_LOG_FIELDS(category, NETHERNET_LOG_LEVEL_WARNING, "player identity not checked",
+                             NETHERNET_LOG_STRING(NETHERNET_FIELD_STATUS, nethernet_status_name(status)),
+                             NETHERNET_LOG_BOOLEAN(NETHERNET_FIELD_SERVICE_KEYS, join_service_keys(listener) != NULL));
+    }
+}
+
 static uint16_t join_verify_player(nethernet_listener *listener, const nethernet_sdp_description *offer,
                                    nethernet_join_request *join, char *claims, const bool may_wait)
 {
@@ -334,6 +342,8 @@ static uint16_t join_verify_player(nethernet_listener *listener, const nethernet
     }
 
     if (status == NETHERNET_STATUS_WOULD_BLOCK || status == NETHERNET_STATUS_OUT_OF_MEMORY) {
+        join_log_unchecked_identity(listener, status);
+
         return required ? NETHERNET_HTTP_SERVICE_UNAVAILABLE : 0;
     }
 
@@ -479,9 +489,10 @@ static void join_park(nethernet_listener *listener, nethernet_http_exchange *exc
 static void join_handle(nethernet_listener *listener, nethernet_http_exchange *exchange,
                         const nethernet_http_message *request, const bool may_wait)
 {
+    const nethernet_text_view path = nethernet_http_message_path(request);
     const nethernet_text_view id = {
-        .data = request->target.data + NETHERNET_LITERAL_LENGTH(LISTENER_JOIN_PREFIX),
-        .size = request->target.size - NETHERNET_LITERAL_LENGTH(LISTENER_JOIN_PREFIX),
+        .data = path.data + NETHERNET_LITERAL_LENGTH(LISTENER_JOIN_PREFIX),
+        .size = path.size - NETHERNET_LITERAL_LENGTH(LISTENER_JOIN_PREFIX),
     };
     char network_id[NETHERNET_SESSION_NETWORK_ID_LIMIT + 1];
     const nethernet_listener_offer offer = {
@@ -619,9 +630,31 @@ void nethernet_listener_reply_answer(nethernet_listener *listener, const nethern
     }
 }
 
+/* Without this record the operator cannot tell a refused player from one that never arrived. */
+static void join_log_refusal(const nethernet_listener *listener, const nethernet_listener_reply *reply,
+                             const uint16_t code)
+{
+    nethernet_log_category *const category = nethernet_runtime_log_category(listener->runtime, NETHERNET_LOG_LISTENER);
+    char peer[NETHERNET_ADDRESS_TEXT_CAPACITY];
+
+    if (!nethernet_log_enabled(category, NETHERNET_LOG_LEVEL_INFO)) {
+        return;
+    }
+
+    const nethernet_address address = reply->form == NETHERNET_SIGNALING_ENDPOINT
+                                          ? nethernet_http_exchange_remote_address(reply->exchange)
+                                          : reply->peer_address;
+    (void)nethernet_address_format(&address, peer, sizeof(peer));
+    NETHERNET_LOG_FIELDS(category, NETHERNET_LOG_LEVEL_INFO, "join refused",
+                         NETHERNET_LOG_STRING(NETHERNET_FIELD_PEER, peer),
+                         NETHERNET_LOG_UNSIGNED(NETHERNET_FIELD_CODE, code));
+}
+
 void nethernet_listener_reply_refusal(nethernet_listener *listener, const nethernet_listener_reply *reply,
                                       const uint16_t code)
 {
+    join_log_refusal(listener, reply, code);
+
     if (reply->form == NETHERNET_SIGNALING_LAN) {
         nethernet_listener_lan_refuse(listener, reply, code);
     } else if (reply->form == NETHERNET_SIGNALING_XBOX) {
@@ -635,18 +668,22 @@ void nethernet_listener_handle_request(void *context, nethernet_http_exchange *e
                                        const nethernet_http_message *request)
 {
     nethernet_listener *listener = context;
+    /* The game sends its version, protocol and platform as a query. */
+    const nethernet_text_view path = nethernet_http_message_path(request);
     const bool join_path =
-        request->target.size > NETHERNET_LITERAL_LENGTH(LISTENER_JOIN_PREFIX) &&
-        memcmp(request->target.data, LISTENER_JOIN_PREFIX, NETHERNET_LITERAL_LENGTH(LISTENER_JOIN_PREFIX)) == 0;
+        path.size > NETHERNET_LITERAL_LENGTH(LISTENER_JOIN_PREFIX) &&
+        memcmp(path.data, LISTENER_JOIN_PREFIX, NETHERNET_LITERAL_LENGTH(LISTENER_JOIN_PREFIX)) == 0;
 
-    if (nethernet_text_view_equals(request->target, NETHERNET_ENDPOINT_PATH_JOIN)) {
-        char body[1024];
+    if (nethernet_text_view_equals(path, NETHERNET_ENDPOINT_PATH_JOIN) ||
+        nethernet_text_view_equals(path, LISTENER_JOIN_PREFIX)) {
+        char body[LISTENER_ANNOUNCEMENT_LIMIT];
         size_t size = 0;
 
         if (!nethernet_text_view_equals(request->method, NETHERNET_HTTP_METHOD_GET)) {
             nethernet_http_exchange_respond(exchange, NETHERNET_HTTP_METHOD_NOT_ALLOWED, NULL, NULL, 0);
-        } else if (nethernet_endpoint_announcement_write(&listener->announcement, body, sizeof(body), &size) ==
-                   NETHERNET_STATUS_OK) {
+        } else if (nethernet_endpoint_announcement_write(&listener->announcement,
+                                                         !listener->config.require_player_identity, body, sizeof(body),
+                                                         &size) == NETHERNET_STATUS_OK) {
             nethernet_http_exchange_respond(exchange, NETHERNET_HTTP_OK, NETHERNET_HTTP_MEDIA_JSON, body, size);
         } else {
             nethernet_http_exchange_respond(exchange, NETHERNET_HTTP_INTERNAL_SERVER_ERROR, NULL, NULL, 0);

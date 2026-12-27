@@ -1,6 +1,16 @@
 <?php
 
 /*
+ * PHPBuild - PHP binaries and extensions for BetterAltay
+ * https://github.com/BetterAltayBedrock/PHPBuild
+ *
+ * Copyright (c) 2026 The BetterAltay contributors
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ * See the LICENSE file for the full license text.
+ */
+
+/*
  * Runs the test suites that come with the extensions. Usage:
  *   extensions.php <run-tests.php> <directory with one folder per extension>
  * Tests listed in known-failures.txt may fail; any other failure is an error. run-tests.php repeats a failed test once if
@@ -9,7 +19,7 @@
 
 declare(strict_types=1);
 
-const SUITES = ["chunkutils2", "crypto", "encoding", "igbinary", "leveldb", "libdeflate", "nethernet", "yaml"];
+const SUITES = ["chunkutils2", "crypto", "encoding", "igbinary", "leveldb", "libdeflate", "nethernet", "parallel", "yaml"];
 
 [, $runner, $sources] = $argv;
 $known = [];
@@ -88,7 +98,8 @@ foreach(SUITES as $suite){
 	// each suite gets its own runner copy, since the runner keeps temporary files next to itself
 	mkdir("$directory/$suite");
 	copy($runner, "$directory/$suite/run-tests.php");
-	copy_suite("$sources/$suite/tests", "$directory/$suite/tests", $shift);
+	// parallel's own tests already count on that object
+	copy_suite("$sources/$suite/tests", "$directory/$suite/tests", $suite === "parallel" ? 0 : $shift);
 	// -j1: the suites already run side by side. By default each would also start several workers of its own, and on a
 	// busy machine some fail to connect in time, which stops the whole suite.
 	$command = [

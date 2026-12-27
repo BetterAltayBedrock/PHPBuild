@@ -1,0 +1,333 @@
+Two fixes for parallel 1.2.16. tests/parallel.php checks both.
+
+1. Events::poll() with a timeout could last a second or more too long. It compared the seconds and the microseconds of
+   the clock separately, so a timeout ending at 10.99 s was not seen as over at 11.00 s, only at 11.99 s or later. It now
+   uses a monotonic clock. Drop this part once a release includes upstream's cfeaf5f (krakjoe/parallel#392).
+
+2. A channel was only freed by close(), because the table that Channel::open() searches held a reference to it. For a
+   channel made with "new Channel", whose name nobody chose, the table no longer does that: it is freed with the last
+   object that uses it, and so is its name. Channels made with Channel::make() still stay open until they are closed.
+   Upstream does not have this fix yet.
+
+diff --git a/src/channel.c b/src/channel.c
+index 51f73b9..1b75764 100644
+--- a/src/channel.c
++++ b/src/channel.c
+@@ -31,13 +31,35 @@ php_parallel_channels_t        php_parallel_channels = {NULL, 0};
+ zend_class_entry              *php_parallel_channel_ce;
+ zend_object_handlers           php_parallel_channel_handlers;
+ 
++/* A channel made with a name stays open for Channel::open() until it is closed, so the table holds a reference to it.
++ * Nobody chose the name of an anonymous channel, so the table does not keep that one alive. */
+ static zend_always_inline void php_parallel_channels_make_ex(php_parallel_channel_t *channel, zend_string *name,
+-                                                             bool buffered, zend_long capacity)
++                                                             bool anonymous, bool buffered, zend_long capacity)
+ {
+-	channel->link = php_parallel_link_init(name, buffered, capacity);
++	channel->link = php_parallel_link_init(name, anonymous, buffered, capacity);
+ 
+ 	zend_hash_add_ptr(&php_parallel_channels.links, php_parallel_link_name(channel->link),
+-	                  php_parallel_link_copy(channel->link));
++	                  anonymous ? channel->link : php_parallel_link_copy(channel->link));
++}
++
++/* Drops a reference to an anonymous channel and returns whether it was the last one. That one is dropped while the table
++ * is locked, so that Channel::open() cannot find a channel that is about to be freed. */
++bool php_parallel_channels_release(php_parallel_link_t *link, uint32_t *refcount)
++{
++	bool last;
++
++	if (php_parallel_atomic_delref_unless_last(refcount)) {
++		return 0;
++	}
++
++	php_parallel_monitor_lock(php_parallel_channels.monitor);
++	last = php_parallel_atomic_delref(refcount) == 0;
++	if (last && zend_hash_find_ptr(&php_parallel_channels.links, php_parallel_link_name(link)) == link) {
++		zend_hash_del(&php_parallel_channels.links, php_parallel_link_name(link));
++	}
++	php_parallel_monitor_unlock(php_parallel_channels.monitor);
++
++	return last;
+ }
+ 
+ static zend_always_inline void php_parallel_channels_make(zval *return_value, zend_string *name, bool buffered,
+@@ -45,7 +67,7 @@ static zend_always_inline void php_parallel_channels_make(zval *return_value, ze
+ {
+ 	object_init_ex(return_value, php_parallel_channel_ce);
+ 
+-	php_parallel_channels_make_ex(php_parallel_channel_from(return_value), name, buffered, capacity);
++	php_parallel_channels_make_ex(php_parallel_channel_from(return_value), name, 0, buffered, capacity);
+ }
+ 
+ static zend_always_inline void php_parallel_channels_open(zval *return_value, php_parallel_link_t *link)
+@@ -108,7 +130,7 @@ PHP_METHOD(Parallel_Channel, __construct)
+ 
+ 	name = php_parallel_channels_name(EX(prev_execute_data));
+ 
+-	php_parallel_channels_make_ex(channel, name, buffered, capacity);
++	php_parallel_channels_make_ex(channel, name, 1, buffered, capacity);
+ 
+ 	php_parallel_monitor_unlock(php_parallel_channels.monitor);
+ 
+@@ -254,7 +276,7 @@ PHP_METHOD(Parallel_Channel, __toString)
+ {
+ 	php_parallel_channel_t *channel = php_parallel_channel_from(getThis());
+ 
+-	RETURN_STR_COPY(php_parallel_link_name(channel->link));
++	RETURN_STR(php_parallel_link_name_copy(channel->link));
+ }
+ 
+ zend_function_entry php_parallel_channel_methods[] = {
+@@ -322,7 +344,9 @@ static void php_parallel_channels_link_destroy(zval *zv)
+ {
+ 	php_parallel_link_t *link = Z_PTR_P(zv);
+ 
+-	php_parallel_link_destroy(link);
++	if (!php_parallel_link_anonymous(link)) {
++		php_parallel_link_destroy(link);
++	}
+ }
+ 
+ static zend_object *php_parallel_channel_clone(zend_object *src)
+@@ -377,8 +401,9 @@ PHP_MINIT_FUNCTION(PARALLEL_CHANNEL)
+ 
+ PHP_MSHUTDOWN_FUNCTION(PARALLEL_CHANNEL)
+ {
++	/* Messages left in a channel can hold anonymous channels, which remove themselves from the table. */
++	zend_hash_graceful_reverse_destroy(&php_parallel_channels.links);
+ 	php_parallel_monitor_destroy(php_parallel_channels.monitor);
+-	zend_hash_destroy(&php_parallel_channels.links);
+ 
+ 	PHP_MSHUTDOWN(PARALLEL_LINK)(INIT_FUNC_ARGS_PASSTHRU);
+ 
+diff --git a/src/channel.h b/src/channel.h
+index 07cd206..c439901 100644
+--- a/src/channel.h
++++ b/src/channel.h
+@@ -38,6 +38,8 @@ static zend_always_inline php_parallel_channel_t *php_parallel_channel_from(zval
+ 	return php_parallel_channel_fetch(Z_OBJ_P(z));
+ }
+ 
++bool php_parallel_channels_release(php_parallel_link_t *link, uint32_t *refcount);
++
+ PHP_MINIT_FUNCTION(PARALLEL_CHANNEL);
+ PHP_MSHUTDOWN_FUNCTION(PARALLEL_CHANNEL);
+ #endif
+diff --git a/src/event.c b/src/event.c
+index ebc2efb..f977b36 100644
+--- a/src/event.c
++++ b/src/event.c
+@@ -44,7 +44,7 @@ void php_parallel_events_event_construct(php_parallel_events_t *events, php_para
+ 	GC_ADDREF(object);
+ 
+ 	PHP_PARALLEL_EVENTS_EVENT_PROPERTY(LONG, type);
+-	PHP_PARALLEL_EVENTS_EVENT_PROPERTY(STR, source);
++	PHP_PARALLEL_EVENTS_EVENT_PROPERTY(STR_COPY, source);
+ 	PHP_PARALLEL_EVENTS_EVENT_PROPERTY(OBJ, object);
+ 
+ 	if (type == PHP_PARALLEL_EVENTS_EVENT_WRITE) {
+diff --git a/src/events.c b/src/events.c
+index 1343854..9949001 100644
+--- a/src/events.c
++++ b/src/events.c
+@@ -51,7 +51,7 @@ static zend_always_inline bool php_parallel_events_add(php_parallel_events_t *ev
+ 	if (instanceof_function(Z_OBJCE_P(object), php_parallel_channel_ce)) {
+ 		php_parallel_channel_t *channel = (php_parallel_channel_t *)php_parallel_channel_from(object);
+ 
+-		name = php_parallel_link_name(channel->link);
++		name = php_parallel_link_name_copy(channel->link);
+ 	} else {
+ 		name = php_parallel_copy_string_interned(name);
+ 	}
+@@ -127,6 +127,8 @@ PHP_METHOD(Parallel_Events, addChannel)
+ 		php_parallel_exception_ex(php_parallel_events_error_existence_ce, "target named \"%s\" already added",
+ 		                          ZSTR_VAL(key));
+ 	}
++
++	zend_string_release(key);
+ }
+ 
+ ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(php_parallel_events_add_future_arginfo, 0, 2, IS_VOID, 0)
+diff --git a/src/link.c b/src/link.c
+index a49008d..54385ea 100644
+--- a/src/link.c
++++ b/src/link.c
+@@ -50,6 +50,7 @@ typedef struct _php_parallel_link_queue_t {
+ struct _php_parallel_link_t {
+ 	php_parallel_link_type_t  type;
+ 	zend_string              *name;
++	bool                      anonymous;
+ 
+ 	php_parallel_link_mutex_t m;
+ 	php_parallel_link_cond_t  c;
+@@ -117,7 +118,7 @@ static zend_always_inline void php_parallel_link_cond_destroy(php_parallel_link_
+ 	pthread_cond_destroy(&condition->w);
+ }
+ 
+-php_parallel_link_t *php_parallel_link_init(zend_string *name, bool buffered, zend_long capacity)
++php_parallel_link_t *php_parallel_link_init(zend_string *name, bool anonymous, bool buffered, zend_long capacity)
+ {
+ 	php_parallel_link_t *link = pecalloc(1, sizeof(php_parallel_link_t), 1);
+ 
+@@ -139,7 +140,14 @@ php_parallel_link_t *php_parallel_link_init(zend_string *name, bool buffered, ze
+ 	} else {
+ 		link->type = PHP_PARALLEL_LINK_UNBUFFERED;
+ 	}
+-	link->name = php_parallel_copy_string_interned(name);
++	link->anonymous = anonymous;
++	if (anonymous) {
++		/* Never used again, so it must not stay in the table of interned strings. */
++		link->name = zend_string_init(ZSTR_VAL(name), ZSTR_LEN(name), 1);
++		zend_string_hash_val(link->name);
++	} else {
++		link->name = php_parallel_copy_string_interned(name);
++	}
+ 	link->refcount = 1;
+ 
+ 	return link;
+@@ -147,7 +155,8 @@ php_parallel_link_t *php_parallel_link_init(zend_string *name, bool buffered, ze
+ 
+ void php_parallel_link_destroy(php_parallel_link_t *link)
+ {
+-	if (php_parallel_atomic_delref(&link->refcount) == 0) {
++	if (link->anonymous ? php_parallel_channels_release(link, &link->refcount)
++	                    : php_parallel_atomic_delref(&link->refcount) == 0) {
+ 		php_parallel_link_mutex_destroy(&link->m);
+ 		php_parallel_link_cond_destroy(&link->c);
+ 
+@@ -158,6 +167,7 @@ void php_parallel_link_destroy(php_parallel_link_t *link)
+ 				PARALLEL_ZVAL_DTOR(&link->port.z);
+ 			}
+ 		}
++		zend_string_release(link->name);
+ 		pefree(link, 1);
+ 	}
+ }
+@@ -334,6 +344,14 @@ bool         php_parallel_link_closed(php_parallel_link_t *link) { return link->
+ 
+ zend_string *php_parallel_link_name(php_parallel_link_t *link) { return link->name; }
+ 
++/* The name of an anonymous channel is shared by threads and its reference count is not atomic, so they get a copy. */
++zend_string *php_parallel_link_name_copy(php_parallel_link_t *link)
++{
++	return link->anonymous ? zend_string_init(ZSTR_VAL(link->name), ZSTR_LEN(link->name), 0) : link->name;
++}
++
++bool         php_parallel_link_anonymous(php_parallel_link_t *link) { return link->anonymous; }
++
+ bool         php_parallel_link_lock(php_parallel_link_t *link) { return pthread_mutex_lock(&link->m.m) == SUCCESS; }
+ 
+ bool         php_parallel_link_writable(php_parallel_link_t *link)
+@@ -366,7 +384,7 @@ void php_parallel_link_debug(php_parallel_link_t *link, HashTable *debug)
+ {
+ 	zval zdbg;
+ 
+-	ZVAL_STR(&zdbg, link->name);
++	ZVAL_STR(&zdbg, php_parallel_link_name_copy(link));
+ 
+ 	zend_hash_add(debug, php_parallel_link_string_name, &zdbg);
+ 
+diff --git a/src/link.h b/src/link.h
+index d99af3c..0e34565 100644
+--- a/src/link.h
++++ b/src/link.h
+@@ -22,8 +22,11 @@
+ 
+ typedef struct _php_parallel_link_t php_parallel_link_t;
+ 
+-php_parallel_link_t                *php_parallel_link_init(zend_string *name, bool buffered, zend_long capacity);
++php_parallel_link_t                *php_parallel_link_init(zend_string *name, bool anonymous, bool buffered,
++                                                           zend_long capacity);
+ zend_string                        *php_parallel_link_name(php_parallel_link_t *link);
++zend_string                        *php_parallel_link_name_copy(php_parallel_link_t *link);
++bool                                php_parallel_link_anonymous(php_parallel_link_t *link);
+ php_parallel_link_t                *php_parallel_link_copy(php_parallel_link_t *link);
+ bool                                php_parallel_link_send(php_parallel_link_t *link, zval *value);
+ bool                                php_parallel_link_recv(php_parallel_link_t *link, zval *value);
+diff --git a/src/parallel.h b/src/parallel.h
+index ee861d5..42c81f2 100644
+--- a/src/parallel.h
++++ b/src/parallel.h
+@@ -119,6 +119,26 @@ static zend_always_inline uint32_t php_parallel_atomic_delref(uint32_t *refcount
+ #endif
+ }
+ 
++/* Drops a reference, unless it is the last one. Returns whether it did. */
++static zend_always_inline bool php_parallel_atomic_delref_unless_last(uint32_t *refcount)
++{
++	uint32_t current = *(volatile uint32_t *)refcount;
++
++	while (current > 1) {
++#ifdef _WIN32
++		uint32_t found = (uint32_t)InterlockedCompareExchange((volatile LONG *)refcount, current - 1, current);
++#else
++		uint32_t found = __sync_val_compare_and_swap(refcount, current, current - 1);
++#endif
++		if (found == current) {
++			return 1;
++		}
++		current = found;
++	}
++
++	return 0;
++}
++
+ extern zend_function_entry php_parallel_functions[];
+ 
+ PHP_MINIT_FUNCTION(PARALLEL_CORE);
+diff --git a/src/poll.c b/src/poll.c
+index 9042c26..0c51167 100644
+--- a/src/poll.c
++++ b/src/poll.c
+@@ -27,8 +27,8 @@
+ #endif
+ 
+ typedef struct _php_parallel_events_poll_t {
+-	uint32_t       try;
+-	struct timeval stop;
++	uint32_t try;
++	uint64_t stop;
+ 	struct {
+ 		zend_fcall_info       fci;
+ 		zend_fcall_info_cache fcc;
+@@ -37,6 +37,8 @@ typedef struct _php_parallel_events_poll_t {
+ 	php_parallel_events_state_t state;
+ } php_parallel_events_poll_t;
+ 
++static zend_always_inline uint64_t php_parallel_events_poll_now(void) { return zend_hrtime() / 1000; }
++
+ static zend_always_inline php_parallel_events_poll_t *php_parallel_events_poll_init(php_parallel_events_t *events)
+ {
+ 	if (events->targets.nNumUsed == 0) {
+@@ -46,12 +48,7 @@ static zend_always_inline php_parallel_events_poll_t *php_parallel_events_poll_i
+ 	php_parallel_events_poll_t *poll = (php_parallel_events_poll_t *)pecalloc(1, sizeof(php_parallel_events_poll_t), 1);
+ 
+ 	if (events->timeout > -1) {
+-		if (gettimeofday(&poll->stop, NULL) == SUCCESS) {
+-			poll->stop.tv_sec += (events->timeout / 1000000L);
+-			poll->stop.tv_sec += (poll->stop.tv_usec + (events->timeout % 1000000L)) / 1000000L;
+-			poll->stop.tv_usec = (poll->stop.tv_usec + (events->timeout % 1000000L)) % 1000000L;
+-		}
+-		/* return 0 ? */
++		poll->stop = php_parallel_events_poll_now() + (uint64_t)events->timeout;
+ 	}
+ 
+ 	if (!Z_ISUNDEF(events->blocker)) {
+@@ -88,13 +85,9 @@ static zend_always_inline void php_parallel_events_poll_end(php_parallel_events_
+ static zend_always_inline bool php_parallel_events_poll_timeout(php_parallel_events_poll_t *poll,
+                                                                 php_parallel_events_t      *events)
+ {
+-	struct timeval now;
+-
+-	if (events->timeout > -1 && gettimeofday(&now, NULL) == SUCCESS) {
+-		if (now.tv_sec >= poll->stop.tv_sec && now.tv_usec >= poll->stop.tv_usec) {
+-			php_parallel_exception_ex(php_parallel_events_error_timeout_ce, "timeout occured");
+-			return 1;
+-		}
++	if (events->timeout > -1 && php_parallel_events_poll_now() >= poll->stop) {
++		php_parallel_exception_ex(php_parallel_events_error_timeout_ce, "timeout occured");
++		return 1;
+ 	}
+ 
+ 	return 0;

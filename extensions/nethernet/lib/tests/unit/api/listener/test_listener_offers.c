@@ -1,23 +1,16 @@
 /*
- * Copyright 2026 https://github.com/BetterAltayBedrock by JoseLuisHD
+ * PHPBuild - PHP binaries and extensions for BetterAltay
+ * https://github.com/BetterAltayBedrock/PHPBuild
  *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
+ * Copyright (c) 2026 The BetterAltay contributors
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * SPDX-License-Identifier: Apache-2.0
+ * See the LICENSE file for the full license text.
  */
 
 /**
  * @file test_listener_offers.c
  * @brief Tests of the HTTP side of a listener: offers past the rates are refused before they cost anything.
- * @author https://github.com/BetterAltayBedrock by JoseLuisHD
  */
 
 #include <string.h>
@@ -36,6 +29,8 @@ typedef struct answer_count {
     int total;
     int malformed;
     int refused;
+    int described;
+    char body[2048];
 } answer_count;
 
 static nethernet_runtime *runtime;
@@ -79,6 +74,12 @@ static void on_answer(void *context, const nethernet_status status, const nether
     if (status == NETHERNET_STATUS_OK && response != NULL) {
         answers.malformed += response->status == 400 ? 1 : 0;
         answers.refused += response->status == 429 ? 1 : 0;
+
+        if (response->status == 200 && response->body_size < sizeof(answers.body)) {
+            memcpy(answers.body, response->body, response->body_size);
+            answers.body[response->body_size] = '\0';
+            answers.described++;
+        }
     }
 }
 
@@ -105,18 +106,18 @@ static void start_listener(void)
     poll_until(&ready);
 }
 
-/* Posts offers that are no SDP at the same time: an admitted one gets 400. */
-static void post_offers(const int count)
+/* Sends the same request several times at once and waits for the answers. */
+static void send_requests(const char *method, const char *target, const char *body, const int count)
 {
     const nethernet_http_request_setup setup = {
         .remote = nethernet_listener_endpoint_address(listener),
         .host = "localhost",
         .tls = NULL,
-        .method = "POST",
-        .target = "/v1/join/7",
+        .method = method,
+        .target = target,
         .content_type = "application/sdp",
-        .body = "no offer",
-        .body_size = 8,
+        .body = body,
+        .body_size = strlen(body),
         .response_limit = 4096,
         .timeout_ms = 5000,
         .headers = NULL,
@@ -138,6 +139,12 @@ static void post_offers(const int count)
     }
 
     TEST_ASSERT_EQUAL_INT(count, answers.total);
+}
+
+/* Posts offers that are no SDP at the same time: an admitted one gets 400. */
+static void post_offers(const int count)
+{
+    send_requests("POST", "/v1/join/7", "no offer", count);
 }
 
 void setUp(void)
@@ -199,6 +206,21 @@ static void test_rates_of_zero_refuse_nothing(void)
     TEST_ASSERT_EQUAL_INT(offer_limit, answers.malformed);
 }
 
+/* The game adds its version, protocol and platform as a query. */
+static void test_the_query_of_the_game_is_ignored(void)
+{
+    start_listener();
+    send_requests("GET", "/v1/join?version=1.26.71&protocol=2259&platform=8&id=7", "", 1);
+    TEST_ASSERT_EQUAL_INT(1, answers.described);
+    TEST_ASSERT_NOT_NULL(strstr(answers.body, "\"name\":"));
+    TEST_ASSERT_NOT_NULL(strstr(answers.body, "\"selfSignedAuth\":true"));
+    TEST_ASSERT_NOT_NULL(strstr(answers.body, "\"transportLayer\":2"));
+
+    memset(&answers, 0, sizeof(answers));
+    send_requests("POST", "/v1/join/7?version=1.26.71", "no offer", 1);
+    TEST_ASSERT_EQUAL_INT(1, answers.malformed);
+}
+
 static nethernet_status create_refused(void)
 {
     const nethernet_listener_events events = {
@@ -243,6 +265,7 @@ int main(void)
 
     RUN_TEST(test_the_total_limits_all_addresses);
     RUN_TEST(test_rates_of_zero_refuse_nothing);
+    RUN_TEST(test_the_query_of_the_game_is_ignored);
     RUN_TEST(test_service_documents_must_come_over_https);
     RUN_TEST(test_ports_of_all_workers_must_exist);
 

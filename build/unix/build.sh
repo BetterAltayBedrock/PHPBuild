@@ -1,4 +1,12 @@
 #!/usr/bin/env bash
+# PHPBuild - PHP binaries and extensions for BetterAltay
+# https://github.com/BetterAltayBedrock/PHPBuild
+#
+# Copyright (c) 2026 The BetterAltay contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+# See the LICENSE file for the full license text.
+
 # Builds the Linux or macOS PHP binary for BetterAltay. Run with --help for options.
 set -euo pipefail
 

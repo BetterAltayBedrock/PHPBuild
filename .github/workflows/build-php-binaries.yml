@@ -1,4 +1,4 @@
-name: Build and test the PHP binaries
+name: Build, test and publish the PHP binaries
 
 # Merging a pull request into release pushes a commit to it, so a merge starts exactly one run.
 on:
@@ -65,6 +65,9 @@ jobs:
       - name: Test several threads working at once
         run: out/bin/php7/bin/php tests/threads.php 30 4
 
+      - name: Test the timeouts and the memory use of parallel
+        run: out/bin/php7/bin/php tests/parallel.php
+
       - name: Test NetherNet connections between threads
         if: runner.os == 'Linux' # not available on macOS yet
         run: out/bin/php7/bin/php tests/nethernet.php
@@ -123,6 +126,10 @@ jobs:
         shell: cmd
         run: out\bin\php\php.exe tests\threads.php 30 4
 
+      - name: Test the timeouts and the memory use of parallel
+        shell: cmd
+        run: out\bin\php\php.exe tests\parallel.php
+
       - name: Test NetherNet connections between threads
         shell: cmd
         run: out\bin\php\php.exe tests\nethernet.php
@@ -163,3 +170,65 @@ jobs:
         with:
           name: windows-x64-build-logs
           path: work/log/
+
+  # Runs only if every platform passed, so a release always has all of them.
+  publish-release:
+    name: Publish the release with every PHP binary
+    needs: [build-linux-and-macos, build-windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Download the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The pattern leaves out the build logs that a failed earlier attempt of this run may have uploaded.
+      - name: Download the PHP binaries of every platform
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          pattern: "*64"
+          merge-multiple: true
+
+      # php-<PHP version>-<build number>. The number goes up by one with each release and starts at 1 for each PHP version.
+      - name: Choose the next release tag
+        id: release
+        run: |
+          version="$(ls dist | sed -nE 's/^betteraltay-php-([0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z]*)-(windows|linux|macos)-.*/\1/p' | sort -u)"
+          if [ "$(wc -w <<< "$version")" != 1 ]; then
+            echo "::error::The files must all have the same PHP version. Found: ${version:-none}"
+            exit 1
+          fi
+          tags="$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/php-$version-" --jq '.[] | .object.sha + " " + .ref')"
+          published="$(sed -nE "s|^$GITHUB_SHA refs/tags/||p" <<< "$tags" | tail -n 1)"
+          if [ -n "$published" ]; then
+            echo "::notice::This commit was already released as $published"
+            exit 0
+          fi
+          last="$(sed -nE 's|^.* refs/tags/php-[^-]+-([0-9]+)$|\1|p' <<< "$tags" | sort -n | tail -n 1)"
+          number="$(( ${last:-0} + 1 ))"
+          {
+            echo "version=$version"
+            echo "number=$number"
+            echo "tag=php-$version-$number"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Calculate the SHA-256 checksum of each file
+        if: steps.release.outputs.tag != ''
+        working-directory: dist
+        run: sha256sum betteraltay-php-* | tee SHA256SUMS
+
+      # GitHub adds the list of changes since the previous release below the notes.
+      - name: Create the GitHub release
+        if: steps.release.outputs.tag != ''
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          NUMBER: ${{ steps.release.outputs.number }}
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          sed -e "s/{{version}}/$VERSION/g" -e "s/{{tag}}/$TAG/g" .github/release-notes.md > release-notes.md
+          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "PHP $VERSION for BetterAltay, build $NUMBER" --notes-file release-notes.md --generate-notes --latest

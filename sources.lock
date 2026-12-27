@@ -8,8 +8,7 @@ php-windows     windows  archive 8.6.1    b58fccc4c81ef0e147a8e25f737a37911febdb
 php-devel       windows  archive 8.6.1    4a4faa362a58357c62456798d75c442421af47d02c9d7b8edfe706dd23635926 https://downloads.php.net/~windows/releases/archives/php-devel-pack-8.6.1-Win32-vs18-x64.zip
 
 # Extensions maintained by others (the archived ones live in extensions/)
-parallel        unix     archive 1.2.16   32235d93c3ade2a446f154a087a28e3c77ae8553892f8c2d14ce7058a7486f57 https://github.com/krakjoe/parallel/archive/refs/tags/v1.2.16.tar.gz
-parallel-windows windows archive 1.2.16   8b478fc2d43e645e87f8a292e5336cfccef66758ecb335a047465fd23956cf53 https://github.com/krakjoe/parallel/releases/download/v1.2.16/php_parallel-v1.2.16-8.6-ts-vs18-x86_64.zip
+parallel        all      git     1.2.16   42d29ef42f99992d21d270e47a86b39ef5e9d660 https://github.com/krakjoe/parallel
 crypto          all      git     0.4.0    51c896a38d5ee66aef175af70938e29bfa418126 https://github.com/bukka/php-crypto
 igbinary        all      git     3.2.18-dev 37e35736ac9deb303142b8eda957911a9336769a https://github.com/igbinary/igbinary
 yaml            all      git     2.3.0    c1f0d8ba5ef3884846261bbdb91c2ab0b07db44c https://github.com/php/pecl-file_formats-yaml
@@ -23,6 +22,7 @@ openssl         unix     archive 4.0.4    88224ea8adb1e1802465e2c9095decc7ab8b44
 openssl-windows windows  archive 4.0.4    3913baa068d464a27b2f4a936d659026dd013245976b73e17847e77ed3343bf0 https://downloads.php.net/~windows/php-sdk/deps/vs18/x64/openssl-4.0.4-vs18-x64.zip
 zlib            unix     archive 1.4      02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584 https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.gz
 zlib-windows    windows  archive 1.4      a04de4c1796805f94472ab179024faf027b87cf841cf0717b5123ac985b30fc1 https://downloads.php.net/~windows/php-sdk/deps/vs18/x64/zlib-1.4-vs18-x64.zip
+pthreads-windows windows archive 3.0.0    1a79dfb92b8de7c57d194c8f6c893ec73064aa10cf3d3cc648978436c8fd4110 https://downloads.php.net/~windows/pecl/deps/pthreads-3.0.0-vs18-x64.zip
 curl            unix     archive 8.24.0   879678355aba249bff88332d297dae28c606dbd435720faa52d166c2abf15ef4 https://github.com/curl/curl/releases/download/curl-8_24_0/curl-8.24.0.tar.gz
 libxml2         unix     archive 2.15.4   98087fd181d9070724f3fbc65c7377db03038eb92bd882374daff44940138821 https://download.gnome.org/sources/libxml2/2.15/libxml2-2.15.4.tar.xz
 libzip          unix     archive 1.12.1   3b66fe92cbc768d8d4d16e1427bfb7399e15d9c2795c2fc482e7b30a6332a422 https://github.com/nih-at/libzip/releases/download/v1.12.1/libzip-1.12.1.tar.gz

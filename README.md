@@ -2,7 +2,7 @@
 
 Builds the PHP binary that [BetterAltay](https://github.com/BetterAltayBedrock/BetterAltay) runs on: PHP 8.6 with thread safety, JIT and every extension the server needs.
 
-[![Build and test the PHP binaries](https://github.com/BetterAltayBedrock/PHPBuild/actions/workflows/build-php-binaries.yml/badge.svg)](https://github.com/BetterAltayBedrock/PHPBuild/actions/workflows/build-php-binaries.yml)
+[![Build, test and publish the PHP binaries](https://github.com/BetterAltayBedrock/PHPBuild/actions/workflows/build-php-binaries.yml/badge.svg)](https://github.com/BetterAltayBedrock/PHPBuild/actions/workflows/build-php-binaries.yml)
 
 > [!WARNING]
 > BetterAltay itself does not run on PHP 8.6 yet. Its threads still use `pthreads`, which this binary replaces with `parallel`. Keep using the PHP 8.2 binary for servers until that move is finished.
@@ -92,4 +92,4 @@ Every version is pinned by hash in [`sources.lock`](sources.lock).
 
 ## License
 
-The build scripts and tests are under the [LGPL-3.0](LICENSE), like BetterAltay. PHP, the libraries and the extensions keep their own licenses, which are included in the `licenses` folder of each release.
+The build scripts, the tests and the [`nethernet`](extensions/nethernet) extension are under the [Apache License 2.0](LICENSE). PHP, the libraries, the other extensions and the patches for them keep their own licenses, which are included in the `licenses` folder of each release.

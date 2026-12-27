@@ -1,17 +1,11 @@
-dnl Copyright 2026 https://github.com/BetterAltayBedrock by JoseLuisHD
+dnl PHPBuild - PHP binaries and extensions for BetterAltay
+dnl https://github.com/BetterAltayBedrock/PHPBuild
 dnl
-dnl Licensed under the Apache License, Version 2.0 (the "License");
-dnl you may not use this file except in compliance with the License.
-dnl You may obtain a copy of the License at
+dnl Copyright (c) 2026 The BetterAltay contributors
 dnl
-dnl     http://www.apache.org/licenses/LICENSE-2.0
-dnl
-dnl Unless required by applicable law or agreed to in writing, software
-dnl distributed under the License is distributed on an "AS IS" BASIS,
-dnl WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-dnl See the License for the specific language governing permissions and
-dnl limitations under the License.
-dnl
+dnl SPDX-License-Identifier: Apache-2.0
+dnl See the LICENSE file for the full license text.
+
 dnl Recipe of the nethernet extension for Linux.
 
 PHP_ARG_WITH([nethernet],

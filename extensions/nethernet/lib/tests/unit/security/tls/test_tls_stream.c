@@ -1,23 +1,16 @@
 /*
- * Copyright 2026 https://github.com/BetterAltayBedrock by JoseLuisHD
+ * PHPBuild - PHP binaries and extensions for BetterAltay
+ * https://github.com/BetterAltayBedrock/PHPBuild
  *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
+ * Copyright (c) 2026 The BetterAltay contributors
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * SPDX-License-Identifier: Apache-2.0
+ * See the LICENSE file for the full license text.
  */
 
 /**
  * @file test_tls_stream.c
  * @brief Tests for TLS streams over loopback TCP.
- * @author https://github.com/BetterAltayBedrock by JoseLuisHD
  */
 
 #include <string.h>
@@ -47,10 +40,16 @@ static nethernet_tls_profile *server_profile;
 static nethernet_tls_profile *client_profile;
 static peer server;
 static peer client;
+static bool writes_on_connect;
 
 static void on_connected(void *context)
 {
-    ((peer *)context)->connected = true;
+    peer *self = context;
+    self->connected = true;
+
+    if (self == &server && writes_on_connect) {
+        TEST_ASSERT_EQUAL_INT(NETHERNET_STATUS_OK, nethernet_tls_stream_write(server.stream, "world", 5));
+    }
 }
 
 static void on_data(void *context, const uint8_t *data, const size_t size)
@@ -116,6 +115,7 @@ void setUp(void)
     allocator = counting_allocator_interface(&counter);
     memset(&server, 0, sizeof(server));
     memset(&client, 0, sizeof(client));
+    writes_on_connect = false;
     TEST_ASSERT_EQUAL_INT(NETHERNET_STATUS_OK, nethernet_event_loop_create(&allocator, &loop));
     TEST_ASSERT_EQUAL_INT(NETHERNET_STATUS_OK,
                           nethernet_tls_profile_create_server(&allocator, test_server_certificate_pem,
@@ -166,6 +166,52 @@ static void test_handshake_exchange_and_close(void)
     client.stream = NULL;
     TEST_ASSERT_TRUE(loop_runner_run_until(loop, server_closed, NULL, 5000));
     TEST_ASSERT_EQUAL_INT(NETHERNET_STATUS_CLOSED, server.reason);
+}
+
+static int write_ticket(void *context, const mbedtls_ssl_session *session, unsigned char *start,
+                        const unsigned char *end, size_t *out_size, uint32_t *out_lifetime)
+{
+    (void)context;
+    (void)session;
+    TEST_ASSERT_GREATER_OR_EQUAL_INT(64, (int)(end - start));
+    memset(start, 0x5A, 64);
+    *out_size = 64;
+    *out_lifetime = 3600;
+
+    return 0;
+}
+
+static int refuse_ticket(void *context, mbedtls_ssl_session *session, unsigned char *ticket, const size_t size)
+{
+    (void)context;
+    (void)session;
+    (void)ticket;
+    (void)size;
+
+    return MBEDTLS_ERR_SSL_INVALID_MAC;
+}
+
+static bool client_received(void *context)
+{
+    (void)context;
+
+    return client.received_size == 5;
+}
+
+/* The tickets and the first data arrive together, and nothing follows them. */
+static void test_data_behind_session_tickets_is_delivered_at_once(void)
+{
+    mbedtls_ssl_config *config = (mbedtls_ssl_config *)nethernet_tls_profile_config(server_profile);
+    mbedtls_ssl_conf_session_tickets_cb(config, write_ticket, refuse_ticket, NULL);
+    mbedtls_ssl_conf_new_session_tickets(config, 8);
+    writes_on_connect = true;
+    connect_client("localhost");
+    TEST_ASSERT_TRUE(loop_runner_run_until(loop, client_received, NULL, 2000));
+    TEST_ASSERT_EQUAL_MEMORY("world", client.received, 5);
+
+    nethernet_tls_stream_close(client.stream);
+    client.stream = NULL;
+    TEST_ASSERT_TRUE(loop_runner_run_until(loop, server_closed, NULL, 5000));
 }
 
 static void test_wrong_server_name_fails_the_handshake(void)
@@ -239,6 +285,7 @@ int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_handshake_exchange_and_close);
+    RUN_TEST(test_data_behind_session_tickets_is_delivered_at_once);
     RUN_TEST(test_wrong_server_name_fails_the_handshake);
     RUN_TEST(test_refused_connection_keeps_its_reason);
     RUN_TEST(test_closing_while_connecting_gives_the_connection_up);

@@ -1,5 +1,15 @@
 <?php
 
+/*
+ * PHPBuild - PHP binaries and extensions for BetterAltay
+ * https://github.com/BetterAltayBedrock/PHPBuild
+ *
+ * Copyright (c) 2026 The BetterAltay contributors
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ * See the LICENSE file for the full license text.
+ */
+
 /* Checks that the binary has everything BetterAltay needs, and that threads and the configured JIT mode work. */
 
 declare(strict_types=1);

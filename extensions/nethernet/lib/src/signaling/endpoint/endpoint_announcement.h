@@ -1,28 +1,22 @@
 /*
- * Copyright 2026 https://github.com/BetterAltayBedrock by JoseLuisHD
+ * PHPBuild - PHP binaries and extensions for BetterAltay
+ * https://github.com/BetterAltayBedrock/PHPBuild
  *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
+ * Copyright (c) 2026 The BetterAltay contributors
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * SPDX-License-Identifier: Apache-2.0
+ * See the LICENSE file for the full license text.
  */
 
 /**
  * @file endpoint_announcement.h
  * @brief Owned copy of the server announcement of endpoint signaling and its JSON form.
- * @author https://github.com/BetterAltayBedrock by JoseLuisHD
  */
 
 #ifndef NETHERNET_SIGNALING_ENDPOINT_ENDPOINT_ANNOUNCEMENT_H
 #define NETHERNET_SIGNALING_ENDPOINT_ENDPOINT_ANNOUNCEMENT_H
 
+#include <stdbool.h>
 #include <stddef.h>
 
 #include "nethernet/listener.h"
@@ -51,14 +45,16 @@ nethernet_announcement nethernet_endpoint_announcement_view(const nethernet_endp
 /**
  * @brief Writes the JSON body of GET /v1/join.
  *
- * @param announcement Announcement.
- * @param buffer       Destination.
- * @param capacity     Destination size.
- * @param out_size     Receives the length without terminator.
+ * @param announcement             Announcement.
+ * @param accepts_self_signed_auth Whether players signed in to no service may join.
+ * @param buffer                   Destination.
+ * @param capacity                 Destination size.
+ * @param out_size                 Receives the length without terminator.
  * @return NETHERNET_STATUS_OK or NETHERNET_STATUS_BUFFER_TOO_SMALL.
  */
 nethernet_status nethernet_endpoint_announcement_write(const nethernet_endpoint_announcement *announcement,
-                                                       char *buffer, size_t capacity, size_t *out_size);
+                                                       bool accepts_self_signed_auth, char *buffer, size_t capacity,
+                                                       size_t *out_size);
 
 /**
  * @brief Reads the JSON body of GET /v1/join; missing members stay empty or zero.

@@ -1,4 +1,12 @@
 @echo off
+rem PHPBuild - PHP binaries and extensions for BetterAltay
+rem https://github.com/BetterAltayBedrock/PHPBuild
+rem
+rem Copyright (c) 2026 The BetterAltay contributors
+rem
+rem SPDX-License-Identifier: Apache-2.0
+rem See the LICENSE file for the full license text.
+
 rem build-ext.cmd <vcvars64.bat> <work> <ext> <prefix> <configure args...>
 setlocal
 set "WORK=%~2"

@@ -1,23 +1,16 @@
 /*
- * Copyright 2026 https://github.com/BetterAltayBedrock by JoseLuisHD
+ * PHPBuild - PHP binaries and extensions for BetterAltay
+ * https://github.com/BetterAltayBedrock/PHPBuild
  *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
+ * Copyright (c) 2026 The BetterAltay contributors
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * SPDX-License-Identifier: Apache-2.0
+ * See the LICENSE file for the full license text.
  */
 
 /**
  * @file endpoint_announcement.c
  * @brief Server announcement of endpoint signaling.
- * @author https://github.com/BetterAltayBedrock by JoseLuisHD
  */
 
 #include "signaling/endpoint/endpoint_announcement.h"
@@ -28,13 +21,26 @@
 #include "core/json/json_reader.h"
 #include "core/json/json_writer.h"
 
-#define ANNOUNCEMENT_KEY_NAME        "name"
-#define ANNOUNCEMENT_KEY_PROTOCOL    "protocol"
-#define ANNOUNCEMENT_KEY_VERSION     "version"
-#define ANNOUNCEMENT_KEY_LEVEL       "level"
-#define ANNOUNCEMENT_KEY_PLAYERS     "players"
-#define ANNOUNCEMENT_KEY_MAX_PLAYERS "maxPlayers"
-#define ANNOUNCEMENT_KEY_GAME_TYPE   "gameType"
+#define ANNOUNCEMENT_KEY_DATA_VERSION     "dataVersion"
+#define ANNOUNCEMENT_KEY_NAME             "name"
+#define ANNOUNCEMENT_KEY_PROTOCOL         "protocol"
+#define ANNOUNCEMENT_KEY_VERSION          "version"
+#define ANNOUNCEMENT_KEY_LEVEL            "level"
+#define ANNOUNCEMENT_KEY_PLAYERS          "players"
+#define ANNOUNCEMENT_KEY_MAX_PLAYERS      "maxPlayers"
+#define ANNOUNCEMENT_KEY_GAME_TYPE        "gameType"
+#define ANNOUNCEMENT_KEY_EDITOR           "editor"
+#define ANNOUNCEMENT_KEY_HARDCORE         "hardcore"
+#define ANNOUNCEMENT_KEY_ONLINE_AUTH      "onlineAuth"
+#define ANNOUNCEMENT_KEY_SELF_SIGNED_AUTH "selfSignedAuth"
+#define ANNOUNCEMENT_KEY_NONCE            "nonce"
+#define ANNOUNCEMENT_KEY_TRANSPORT_LAYER  "transportLayer"
+#define ANNOUNCEMENT_KEY_CONNECTION       "connection"
+
+/* What the game expects next to the description of a host reached over NetherNet. */
+#define ANNOUNCEMENT_VALUE_DATA_VERSION    7
+#define ANNOUNCEMENT_VALUE_TRANSPORT_LAYER 2
+#define ANNOUNCEMENT_VALUE_CONNECTION      4
 
 static void announcement_copy_text(char *out, const char *text)
 {
@@ -74,11 +80,14 @@ nethernet_announcement nethernet_endpoint_announcement_view(const nethernet_endp
 }
 
 nethernet_status nethernet_endpoint_announcement_write(const nethernet_endpoint_announcement *announcement,
-                                                       char *buffer, const size_t capacity, size_t *out_size)
+                                                       const bool accepts_self_signed_auth, char *buffer,
+                                                       const size_t capacity, size_t *out_size)
 {
     nethernet_json_writer writer;
     nethernet_json_writer_init(&writer, buffer, capacity);
     nethernet_json_writer_begin_object(&writer);
+    nethernet_json_writer_key(&writer, ANNOUNCEMENT_KEY_DATA_VERSION);
+    nethernet_json_writer_integer(&writer, ANNOUNCEMENT_VALUE_DATA_VERSION);
     nethernet_json_writer_key(&writer, ANNOUNCEMENT_KEY_NAME);
     nethernet_json_writer_string(&writer, announcement->name);
     nethernet_json_writer_key(&writer, ANNOUNCEMENT_KEY_PROTOCOL);
@@ -93,6 +102,20 @@ nethernet_status nethernet_endpoint_announcement_write(const nethernet_endpoint_
     nethernet_json_writer_integer(&writer, announcement->max_players);
     nethernet_json_writer_key(&writer, ANNOUNCEMENT_KEY_GAME_TYPE);
     nethernet_json_writer_integer(&writer, announcement->game_type);
+    nethernet_json_writer_key(&writer, ANNOUNCEMENT_KEY_EDITOR);
+    nethernet_json_writer_boolean(&writer, false);
+    nethernet_json_writer_key(&writer, ANNOUNCEMENT_KEY_HARDCORE);
+    nethernet_json_writer_boolean(&writer, false);
+    nethernet_json_writer_key(&writer, ANNOUNCEMENT_KEY_ONLINE_AUTH);
+    nethernet_json_writer_boolean(&writer, true);
+    nethernet_json_writer_key(&writer, ANNOUNCEMENT_KEY_SELF_SIGNED_AUTH);
+    nethernet_json_writer_boolean(&writer, accepts_self_signed_auth);
+    nethernet_json_writer_key(&writer, ANNOUNCEMENT_KEY_NONCE);
+    nethernet_json_writer_string(&writer, "");
+    nethernet_json_writer_key(&writer, ANNOUNCEMENT_KEY_TRANSPORT_LAYER);
+    nethernet_json_writer_integer(&writer, ANNOUNCEMENT_VALUE_TRANSPORT_LAYER);
+    nethernet_json_writer_key(&writer, ANNOUNCEMENT_KEY_CONNECTION);
+    nethernet_json_writer_integer(&writer, ANNOUNCEMENT_VALUE_CONNECTION);
     nethernet_json_writer_end_object(&writer);
 
     return nethernet_json_writer_finish(&writer, out_size);

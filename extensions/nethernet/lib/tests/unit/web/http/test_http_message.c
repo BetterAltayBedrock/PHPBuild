@@ -1,23 +1,16 @@
 /*
- * Copyright 2026 https://github.com/BetterAltayBedrock by JoseLuisHD
+ * PHPBuild - PHP binaries and extensions for BetterAltay
+ * https://github.com/BetterAltayBedrock/PHPBuild
  *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
+ * Copyright (c) 2026 The BetterAltay contributors
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ * SPDX-License-Identifier: Apache-2.0
+ * See the LICENSE file for the full license text.
  */
 
 /**
  * @file test_http_message.c
  * @brief Tests for the HTTP reader and writer.
- * @author https://github.com/BetterAltayBedrock by JoseLuisHD
  */
 
 #include <stdio.h>
@@ -69,6 +62,36 @@ static void test_request_arrives_in_pieces(void)
     TEST_ASSERT_EQUAL_size_t(5, message->body_size);
     TEST_ASSERT_EQUAL_MEMORY("v=0\r\n", message->body, 5);
     TEST_ASSERT_NULL(nethernet_http_message_header(message, "Missing").data);
+}
+
+static void test_path_leaves_the_query_out(void)
+{
+    nethernet_http_reader_init(&reader, &allocator, NETHERNET_HTTP_READ_REQUEST, 4096);
+    TEST_ASSERT_EQUAL_INT(NETHERNET_STATUS_OK, feed("GET /v1/join?version=1.26.71&id=7 HTTP/1.1\r\n\r\n"));
+    const nethernet_http_message *message = nethernet_http_reader_message(&reader);
+    TEST_ASSERT_NOT_NULL(message);
+    TEST_ASSERT_TRUE(nethernet_text_view_equals(nethernet_http_message_path(message), "/v1/join"));
+    nethernet_http_reader_release(&reader);
+
+    nethernet_http_reader_init(&reader, &allocator, NETHERNET_HTTP_READ_REQUEST, 4096);
+    TEST_ASSERT_EQUAL_INT(NETHERNET_STATUS_OK, feed("GET /v1/join HTTP/1.1\r\n\r\n"));
+    message = nethernet_http_reader_message(&reader);
+    TEST_ASSERT_NOT_NULL(message);
+    TEST_ASSERT_TRUE(nethernet_text_view_equals(nethernet_http_message_path(message), "/v1/join"));
+}
+
+/* The game opens with TLS and only tries plain HTTP once that was refused. */
+static void test_a_tls_client_is_refused_at_its_first_bytes(void)
+{
+    const uint8_t client_hello[] = {0x16, 0x03, 0x01, 0x02, 0x00, 0x01};
+    nethernet_http_reader_init(&reader, &allocator, NETHERNET_HTTP_READ_REQUEST, 4096);
+    TEST_ASSERT_EQUAL_INT(NETHERNET_STATUS_MALFORMED,
+                          nethernet_http_reader_feed(&reader, client_hello, sizeof(client_hello)));
+    nethernet_http_reader_release(&reader);
+
+    const uint8_t zero = 0;
+    nethernet_http_reader_init(&reader, &allocator, NETHERNET_HTTP_READ_REQUEST, 4096);
+    TEST_ASSERT_EQUAL_INT(NETHERNET_STATUS_MALFORMED, nethernet_http_reader_feed(&reader, &zero, 1));
 }
 
 static void test_responses_with_chunked_and_close_delimited_bodies(void)
@@ -252,6 +275,8 @@ int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_request_arrives_in_pieces);
+    RUN_TEST(test_path_leaves_the_query_out);
+    RUN_TEST(test_a_tls_client_is_refused_at_its_first_bytes);
     RUN_TEST(test_responses_with_chunked_and_close_delimited_bodies);
     RUN_TEST(test_rejects_malformed_and_oversized_messages);
     RUN_TEST(test_a_chunked_head_reserves_no_body);

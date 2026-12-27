@@ -1,6 +1,16 @@
 <?php
 
 /*
+ * PHPBuild - PHP binaries and extensions for BetterAltay
+ * https://github.com/BetterAltayBedrock/PHPBuild
+ *
+ * Copyright (c) 2026 The BetterAltay contributors
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ * See the LICENSE file for the full license text.
+ */
+
+/*
  * Runs the same deterministic work in several threads at once, reopening them now and then, and compares every result
  * with one computed without JIT. Usage: threads.php [seconds] [threads]
  */
