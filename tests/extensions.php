@@ -28,6 +28,17 @@ $directory = sys_get_temp_dir() . "/phpbuild-suites-" . getmypid();
 mkdir($directory);
 file_put_contents("$directory/php.ini", implode("\n", $lines) . "\n");
 
+function remove(string $path) : void{
+	if(is_dir($path) && !is_link($path)){
+		foreach(new \FilesystemIterator($path) as $file){
+			remove($file->getPathname());
+		}
+		@rmdir($path);
+	}else{
+		@unlink($path);
+	}
+}
+
 /**
  * Copies a suite, adjusting the object numbers it expects: parallel keeps object #1 for itself in every process, so
  * the first object a test creates is not #1 as its author assumed.
@@ -44,7 +55,7 @@ function copy_suite(string $from, string $to, int $shift) : void{
 		if($file->getExtension() === "phpt" && preg_match('/^--EXPECT(F|REGEX)?--\r?$/m', $contents, $m, PREG_OFFSET_CAPTURE) === 1){
 			$start = $m[0][1];
 			$contents = substr($contents, 0, $start) . preg_replace_callback(
-				'/(?<=\)#)\d+(?= \()/',
+				'/(?<=\)#)\d+(?= \\\\?\()/',
 				static fn(array $id) : string => (string) ((int) $id[0] + $shift),
 				substr($contents, $start)
 			);
@@ -90,7 +101,11 @@ foreach($processes as $suite => $process){
 	printf("%-12s %3d passed, %d skipped, %d known failures, %d new failures\n", $suite, $passed, $skipped, count($old), count($new));
 	foreach($new as $name => $test){
 		$diff = preg_replace('/\.phpt$/', ".diff", $test);
-		echo "FAILED $name\n", is_file($diff) ? file_get_contents($diff) : "", "\n";
+		$details = is_file($diff) ? file_get_contents($diff) : "";
+		echo "FAILED $name\n$details\n";
+		if(getenv("GITHUB_ACTIONS") !== false){
+			echo "::error title=$name::", str_replace(["%", "\r", "\n"], ["%25", "", "%0A"], substr($details, 0, 1500)), "\n";
+		}
 	}
 	if($passed === 0){
 		echo "$suite did not run:\n", substr($output, -2000), "\n";
@@ -98,4 +113,5 @@ foreach($processes as $suite => $process){
 	}
 	$unexpected += count($new);
 }
+remove($directory);
 exit($unexpected === 0 ? 0 : 1);

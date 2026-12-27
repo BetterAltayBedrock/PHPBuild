@@ -2,7 +2,7 @@
 
 Builds the PHP binary that [BetterAltay](https://github.com/BetterAltayBedrock/BetterAltay) runs on: PHP 8.6 with thread safety, JIT and every extension the server needs.
 
-[![Build](https://github.com/BetterAltayBedrock/PHPBuild/actions/workflows/build.yml/badge.svg)](https://github.com/BetterAltayBedrock/PHPBuild/actions/workflows/build.yml)
+[![Build and test the PHP binaries](https://github.com/BetterAltayBedrock/PHPBuild/actions/workflows/build-php-binaries.yml/badge.svg)](https://github.com/BetterAltayBedrock/PHPBuild/actions/workflows/build-php-binaries.yml)
 
 > [!WARNING]
 > BetterAltay itself does not run on PHP 8.6 yet. Its threads still use `pthreads`, which this binary replaces with `parallel`. Keep using the PHP 8.2 binary for servers until that move is finished.
