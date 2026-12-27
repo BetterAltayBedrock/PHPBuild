@@ -1,6 +1,7 @@
 name: Build, test and publish the PHP binaries
 
 # Merging a pull request into release pushes a commit to it, so a merge starts exactly one run.
+# With [skip-workflow] in the message of the last commit, every job is skipped: nothing is built or published.
 on:
   push:
     branches: [release]
@@ -10,14 +11,15 @@ permissions:
   id-token: write
   attestations: write
 
-# A newer commit replaces the run of the previous one.
+# A newer commit replaces the run of the previous one. A skipped one has a group of its own, so that it cancels nothing.
 concurrency:
-  group: build-php-binaries
+  group: build-php-binaries${{ contains(github.event.head_commit.message, '[skip-workflow]') && format('-skipped-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
   build-linux:
     name: Build and test PHP for ${{ matrix.description }}
+    if: ${{ !contains(github.event.head_commit.message, '[skip-workflow]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     strategy:
@@ -105,6 +107,7 @@ jobs:
 
   build-windows:
     name: Build and test PHP for Windows x64
+    if: ${{ !contains(github.event.head_commit.message, '[skip-workflow]') }}
     runs-on: windows-2025
     timeout-minutes: 60
     steps:
@@ -164,7 +167,7 @@ jobs:
           name: windows-x64-build-logs
           path: work/log/
 
-  # Runs only if every platform passed, so a release always has all of them.
+  # Runs only if every platform was built and passed, so a release always has all of them.
   publish-release:
     name: Publish the release with every PHP binary
     needs: [build-linux, build-windows]

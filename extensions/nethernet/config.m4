@@ -1,7 +1,7 @@
 dnl PHPBuild - PHP binaries and extensions for BetterAltay
 dnl https://github.com/BetterAltayBedrock/PHPBuild
 dnl
-dnl Copyright (c) 2026 The BetterAltay contributors
+dnl Developed and maintained by the BetterAltay contributors.
 dnl
 dnl SPDX-License-Identifier: Apache-2.0
 dnl See the LICENSE file for the full license text.

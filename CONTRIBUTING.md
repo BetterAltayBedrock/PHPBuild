@@ -44,4 +44,6 @@ Every commit that reaches `release` and passes on every platform is published as
 
 The tag is `php-<PHP version>-<build number>`, such as `php-8.6.1-1`. The build number goes up by one with each release and starts again at 1 for a new PHP version. Running the workflow again for a commit that already has a release does not publish it twice.
 
+To push a change that needs no new binaries, such as one to the documentation, put `[skip-workflow]` anywhere in the message of the last commit of the push. Nothing is built, tested or published then, and a build that is already running goes on. For a pull request, the message that counts is that of its merge commit.
+
 The description comes from [`.github/release-notes.md`](.github/release-notes.md), and GitHub adds the list of changes below it. Update that file when the platforms, their requirements or the default JIT mode change.

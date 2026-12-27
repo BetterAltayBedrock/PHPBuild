@@ -2,14 +2,14 @@
  * PHPBuild - PHP binaries and extensions for BetterAltay
  * https://github.com/BetterAltayBedrock/PHPBuild
  *
- * Copyright (c) 2026 The BetterAltay contributors
+ * Developed and maintained by the BetterAltay contributors.
  *
  * SPDX-License-Identifier: Apache-2.0
  * See the LICENSE file for the full license text.
  */
 
 /* This is a generated file, edit nethernet_xbox.stub.php instead.
- * Stub hash: 24f9448f47314a921953368b8304bc6e1a356013 */
+ * Stub hash: c02fa84570083f527c75521bb2ea9e43fc15cc52 */
 
 #include "zend_enum.h"
 
