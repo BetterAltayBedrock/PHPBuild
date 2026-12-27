@@ -1,0 +1,2 @@
+# <extension>/<test file>  reason
+yaml/yaml_parse_file_002.phpt  The expected warning predates the wording used by PHP 8.6.
