@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<package packagerversion="1.4.11" version="2.0" xmlns="http://pear.php.net/dtd/package-2.0" xmlns:tasks="http://pear.php.net/dtd/tasks-1.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://pear.php.net/dtd/tasks-1.0
+http://pear.php.net/dtd/tasks-1.0.xsd
+http://pear.php.net/dtd/package-2.0
+http://pear.php.net/dtd/package-2.0.xsd">
+<name>leveldb</name>
+  <channel>pecl.php.net</channel>
+  <summary>LevelDB PHP bindings</summary>
+  <description>
+   This extension is a PHP binding for Google LevelDB
+  </description>
+  <lead>
+    <name>Reeze Xia</name>
+    <user>reeze</user>
+    <email>reeze@php.net</email>
+    <active>yes</active>
+  </lead>
+  <lead>
+    <name>Dylan K. Taylor</name>
+    <user>dktapps</user>
+    <email>dktapps@pmmp.io</email>
+    <active>yes</active>
+  </lead>
+  <lead>
+    <name>Arpad Ray</name>
+    <user>arpad</user>
+    <email>arpad@php.net</email>
+    <active>yes</active>
+  </lead>
+  <date>2021-02-18</date>
+  <version>
+    <release>0.3.0</release>
+    <api>0.3.0</api>
+  </version>
+  <stability>
+    <release>beta</release>
+    <api>beta</api>
+  </stability>
+  <license uri="http://www.php.net/license">PHP</license>
+  <notes>
+- Add support for PHP 7.3, 7.4 and 8.0
+- Fixed assert failures and possible faults involving comparators
+- Deprecate LevelDB->close() (use unset($db) instead, allows more consistent behaviour of iterators and snapshots, and fixes leveldb asserts)
+- Fix wrong arginfo of LevelDBWriteBatch
+- Fix memory errors when google/leveldb was compiled with different compiler options than php-leveldb
+  </notes>
+  <contents>
+    <dir name="/">
+      <file name="config.m4" role="src" />
+      <file name="config.w32" role="src" />
+      <file name="leveldb.c" role="src" />
+      <file name="php_leveldb.h" role="src" />
+      <file name="CREDITS" role="doc" />
+      <file name="LICENSE" role="doc" />
+      <file name="README.md" role="doc" />
+      <dir name="tests">
+		<file name="001-basic.phpt" role="test" />
+		<file name="002-db-management.phpt" role="test" />
+		<file name="003-openbasedir.phpt" role="test" />
+		<file name="004-write-batch.phpt" role="test" />
+		<file name="005-iterator.phpt" role="test" />
+		<file name="006-iterator-foreach.phpt" role="test" />
+		<file name="007-db-close.phpt" role="test" />
+		<file name="008-options.phpt" role="test" />
+		<file name="009-comparator.phpt" role="test" />
+		<file name="010-compression.phpt" role="test" />
+		<file name="011-getApproximateSizes.phpt" role="test" />
+		<file name="012-getProperty.phpt" role="test" />
+		<file name="013-compactRange.phpt" role="test" />
+		<file name="014-iterator-destroy.phpt" role="test" />
+		<file name="015-double-iterator.phpt" role="test" />
+		<file name="016-different-iterators-should-differ.phpt" role="test" />
+		<file name="017-db-getIterator.phpt" role="test" />
+		<file name="018-snapshot.phpt" role="test" />
+		<file name="019-null-comparator.phpt" role="test" />
+		<file name="020-null-snapshot.phpt" role="test" />
+		<file name="leveldb.inc" role="test" />
+	    <file name="skipif.inc" role="test" />
+      </dir>
+    </dir>
+  </contents>
+  <dependencies>
+    <required>
+      <php>
+        <min>7.0.0</min>
+      </php>
+      <pearinstaller>
+        <min>1.4.0b1</min>
+      </pearinstaller>
+    </required>
+  </dependencies>
+  <providesextension>leveldb</providesextension>
+  <extsrcrelease>
+  </extsrcrelease>
+  <changelog />
+</package>

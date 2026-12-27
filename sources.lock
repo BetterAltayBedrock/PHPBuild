@@ -1,0 +1,38 @@
+# Every external input of the build, pinned. Fields separated by spaces:
+#   name  platform(all|unix|windows)  kind(archive|git)  version  hash  url
+# "archive" hashes are SHA-256 of the download; "git" hashes are commits.
+
+# PHP
+php             unix     archive 8.6.1    32684d9c10e9a412d7eec42697010f08eeef7fa225f28fef20fda95740c24018 https://www.php.net/distributions/php-8.6.1.tar.gz
+php-windows     windows  archive 8.6.1    b58fccc4c81ef0e147a8e25f737a37911febdb8ace76408d3f0c867d849256a6 https://downloads.php.net/~windows/releases/archives/php-8.6.1-Win32-vs18-x64.zip
+php-devel       windows  archive 8.6.1    4a4faa362a58357c62456798d75c442421af47d02c9d7b8edfe706dd23635926 https://downloads.php.net/~windows/releases/archives/php-devel-pack-8.6.1-Win32-vs18-x64.zip
+
+# Extensions maintained by others (the archived ones live in extensions/)
+parallel        unix     archive 1.2.16   32235d93c3ade2a446f154a087a28e3c77ae8553892f8c2d14ce7058a7486f57 https://github.com/krakjoe/parallel/archive/refs/tags/v1.2.16.tar.gz
+parallel-windows windows archive 1.2.16   8b478fc2d43e645e87f8a292e5336cfccef66758ecb335a047465fd23956cf53 https://github.com/krakjoe/parallel/releases/download/v1.2.16/php_parallel-v1.2.16-8.6-ts-vs18-x86_64.zip
+webrtc          all      git     0.3.1    2858b33fee03e90a71ad2a294264b642db48a13e https://github.com/axolotl-pm/ext-webrtc
+crypto          all      git     0.4.0    51c896a38d5ee66aef175af70938e29bfa418126 https://github.com/bukka/php-crypto
+igbinary        all      git     3.2.18-dev 37e35736ac9deb303142b8eda957911a9336769a https://github.com/igbinary/igbinary
+yaml            all      git     2.3.0    c1f0d8ba5ef3884846261bbdb91c2ab0b07db44c https://github.com/php/pecl-file_formats-yaml
+
+# Libraries
+lib-datachannel all      git     0.24.5   443f6934d9007eb7076ab7825ba330f355fcbead https://github.com/paullouisageneau/libdatachannel
+lib-leveldb     all      git     pmmp     1c7564468b41610da4f498430e795ca4de0931ff https://github.com/pmmp/leveldb
+lib-deflate     all      git     1.24     96836d7d9d10e3e0d53e6edb54eb908514e336c4 https://github.com/ebiggers/libdeflate
+lib-yaml        all      git     0.2.5    2c891fc7a770e8ba2fec34fc6b545c672beb37e6 https://github.com/yaml/libyaml
+openssl         unix     archive 4.0.4    88224ea8adb1e1802465e2c9095decc7ab8b44b55b9bcf734745bfc2acfa4cd2 https://github.com/openssl/openssl/releases/download/openssl-4.0.4/openssl-4.0.4.tar.gz
+openssl-windows windows  archive 4.0.4    3913baa068d464a27b2f4a936d659026dd013245976b73e17847e77ed3343bf0 https://downloads.php.net/~windows/php-sdk/deps/vs18/x64/openssl-4.0.4-vs18-x64.zip
+zlib            unix     archive 1.4      02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584 https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.gz
+zlib-windows    windows  archive 1.4      a04de4c1796805f94472ab179024faf027b87cf841cf0717b5123ac985b30fc1 https://downloads.php.net/~windows/php-sdk/deps/vs18/x64/zlib-1.4-vs18-x64.zip
+curl            unix     archive 8.24.0   879678355aba249bff88332d297dae28c606dbd435720faa52d166c2abf15ef4 https://github.com/curl/curl/releases/download/curl-8_24_0/curl-8.24.0.tar.gz
+libxml2         unix     archive 2.15.4   98087fd181d9070724f3fbc65c7377db03038eb92bd882374daff44940138821 https://download.gnome.org/sources/libxml2/2.15/libxml2-2.15.4.tar.xz
+libzip          unix     archive 1.12.1   3b66fe92cbc768d8d4d16e1427bfb7399e15d9c2795c2fc482e7b30a6332a422 https://github.com/nih-at/libzip/releases/download/v1.12.1/libzip-1.12.1.tar.gz
+libsodium       unix     archive 1.0.22   adbdd8f16149e81ac6078a03aca6fc03b592b89ef7b5ed83841c086191be3349 https://github.com/jedisct1/libsodium/releases/download/1.0.22-RELEASE/libsodium-1.0.22.tar.gz
+libpng          unix     archive 1.6.59   2540302a1844ad2b2b501977abecfa850f265f97b78f065a712ab4074a89f5b5 https://github.com/pnggroup/libpng/archive/refs/tags/v1.6.59.tar.gz
+libjpeg-turbo   unix     archive 3.2.1    c27ad72a68da151177929aa969ae773a2da5ac2af9ce946079314fdac8cece7f https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.1/libjpeg-turbo-3.2.1.tar.gz
+gmp             unix     archive 6.3.0    a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898 https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz
+sqlite          unix     archive 3.54.1   926ef8d3eab93fbf6e06011901273eec076b25594a4e1cdadd50c987f4f6d64e https://www.sqlite.org/2026/sqlite-autoconf-3540100.tar.gz
+
+# Build tools
+php-sdk         windows  git     2.9.0    81b356186db123ce9cd65149cee4683211a59ebd https://github.com/php/php-sdk-binary-tools
+cmake           windows  archive 4.5.2    146cb18047db605762c0ac1297fc52236d6d03ac0b866a40bbd680534d96d01d https://github.com/Kitware/CMake/releases/download/v4.5.2/cmake-4.5.2-windows-x86_64.zip
