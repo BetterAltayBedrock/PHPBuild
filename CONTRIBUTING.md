@@ -13,7 +13,7 @@
 
 ## Tests
 
-CI runs all of them on every platform. To run one yourself, use the `php` you built:
+GitHub Actions runs all of them on every platform for each commit that reaches `release`, including merged pull requests. It does not run on other branches or on open pull requests, so run them yourself before merging. To run one yourself, use the `php` you built:
 
 | Test | Checks |
 |---|---|
@@ -28,7 +28,7 @@ A test may only be added to `tests/known-failures.txt` with the reason it fails 
 
 1. Change the version, URL and hash in `sources.lock`. Use a commit for `git` entries and the SHA-256 of the file for `archive` entries, taken from the project's own release page when it publishes one.
 2. PHP, OpenSSL, zlib and `parallel` have separate Unix and Windows entries. Keep them on the same version.
-3. Open a pull request and wait for every platform to pass.
+3. Build and test it on your platform, then open a pull request. After merging, check that every platform passes.
 
 For a new PHP minor version (8.7, for example), also check that every extension supports it and that the compiler named in the Windows URLs has not changed.
 
@@ -38,4 +38,4 @@ Add it to `sources.lock`, to both build scripts, to `config/windows.ini` and to 
 
 ## Releasing
 
-Push a tag named `php-<PHP version>-<build number>`, such as `php-8.6.1-1`. CI builds and tests every platform and publishes the release only if all of them pass.
+When the latest commit in `release` has passed on every platform, open the Actions tab, choose "Publish a release with the PHP binaries", run it on `release` and enter a name such as `php-8.6.1-1` (PHP version and build number).
