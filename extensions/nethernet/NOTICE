@@ -1,0 +1,39 @@
+nethernet, the NetherNet transport of Minecraft: Bedrock Edition for PHP
+Copyright 2026 https://github.com/BetterAltayBedrock by JoseLuisHD
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The build obtains the following third-party components:
+
+  Mbed TLS and TF-PSA-Crypto, licensed under the Apache License, Version 2.0
+  (Copyright The Mbed TLS Contributors). Linked into the extension.
+
+  Unity Test Framework, licensed under the MIT License
+  (Copyright Mike Karlesky, Mark VanderVoord, Greg Williams).
+  Used only to build the tests; not part of the extension.
+
+The JSON-RPC signaling of lib/src/signaling/xbox follows the messages of the signaling
+packages of gophertunnel (https://github.com/Sandertv/gophertunnel), which is
+distributed under the following license:
+
+  MIT License
+
+  Copyright (c) 2019 Sandertv
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.

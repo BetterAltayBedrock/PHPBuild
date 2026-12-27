@@ -65,7 +65,7 @@ $options = array(
 	'max_open_files'	=> 1000,
 	'block_restart_interval' => 16,
 	'compression'		=> LEVELDB_SNAPPY_COMPRESSION,
-	'comparator'		=> NULL,   // any callable parameter which returns 0, -1, 1
+	'comparator'		=> NULL,   // any callable parameter which returns 0, -1, 1. Crashes the process when LevelDB compacts the db, see extensions/README.md
 );
 /* default readoptions */
 $readoptions = array(

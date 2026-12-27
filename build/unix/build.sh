@@ -3,6 +3,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# BetterAltay's start scripts look for bin/php7 on Linux and macOS, whatever the PHP version is.
 OUT="$ROOT/out/bin/php7"
 WORK="$ROOT/work"
 JOBS="$(getconf _NPROCESSORS_ONLN)"
@@ -14,7 +15,8 @@ usage() {
 
 	  --out DIR      Where bin/php is placed (default: out/bin/php7)
 	  --work DIR     Downloads, sources, libraries and logs (default: work).
-	                 Finished libraries are reused on the next run.
+	                 Finished libraries are reused on the next run, unless
+	                 sources.lock or this script has changed.
 	  --jobs N       Parallel compiler processes (default: $JOBS)
 	  --symbols      Also keep the debugging symbols, in DIR/../php7-debug
 	EOF
@@ -46,7 +48,7 @@ case "$OUT$WORK" in *" "*) echo "Paths must not contain spaces." >&2; exit 1 ;; 
 DEPS="$WORK/deps"
 SRC="$WORK/src"
 LOGS="$WORK/log"
-mkdir -p "$WORK/downloads" "$SRC" "$LOGS" "$DEPS/lib" "$DEPS/include" "$DEPS/done"
+mkdir -p "$WORK/downloads" "$SRC" "$LOGS"
 
 missing=()
 for tool in autoconf cmake curl git make pkg-config perl cc c++; do
@@ -60,6 +62,12 @@ fi
 sha256() {
 	if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1
 }
+
+# The libraries are compiled against each other, so a change of any version or option makes all of them outdated.
+RECIPE="$(sha256 "$ROOT/sources.lock") $(sha256 "$ROOT/build/unix/build.sh")"
+if [ ! -f "$DEPS/recipe" ] || [ "$(cat "$DEPS/recipe")" != "$RECIPE" ]; then rm -rf "$DEPS"; fi
+mkdir -p "$DEPS/lib" "$DEPS/include" "$DEPS/done" "$DEPS/licenses"
+echo "$RECIPE" >"$DEPS/recipe"
 
 # Runs a function with its output in a log, and shows the end of that log if it fails.
 step() {
@@ -88,7 +96,8 @@ step() {
 # fetch NAME: downloads the source pinned in sources.lock into $SRC/NAME and checks its hash.
 fetch() {
 	local name="$1" platform kind version hash url file _
-	read -r _ platform kind version hash url < <(awk -v n="$name" '$1 == n' "$ROOT/sources.lock")
+	# read fails if there is no such line, which must reach the message below instead of ending the script.
+	read -r _ platform kind version hash url < <(awk -v n="$name" '$1 == n' "$ROOT/sources.lock") || true
 	[ -n "${url:-}" ] || { echo "$name is not in sources.lock"; return 1; }
 	rm -rf "${SRC:?}/$name"
 	mkdir -p "$SRC/$name"
@@ -112,10 +121,17 @@ fetch() {
 	tar -xf "$file" -C "$SRC/$name" --strip-components 1
 }
 
-# lib NAME: fetches and builds a library once per lock entry; the function build_NAME does the work.
+# copy_licenses NAME FROM TO: copies the license files in the directory FROM to TO, as NAME-<file>.txt.
+copy_licenses() {
+	local f
+	for f in "$2"/LICEN[SC]E* "$2"/COPYING* "$2"/Copyright* "$2"/NOTICE*; do
+		if [ -f "$f" ]; then cp "$f" "$3/$1-$(basename "$f" .txt).txt"; fi
+	done
+}
+
+# lib NAME: fetches and builds a library, unless an earlier run finished it; the function build_NAME does the work.
 lib() {
-	local name="$1" stamp
-	stamp="$DEPS/done/$name-$(awk -v n="$name" '$1 == n {print $5}' "$ROOT/sources.lock")"
+	local name="$1" stamp="$DEPS/done/$1"
 	if [ -f "$stamp" ]; then
 		printf '  %-18s%s\n' "$name" "cached"
 		return
@@ -128,6 +144,8 @@ build_lib() {
 	fetch "$1"
 	cd "$SRC/$1"
 	"build_${1//-/_}"
+	# Kept with the library, because its source is not there when the library comes from an earlier run in CI.
+	copy_licenses "$1" "$SRC/$1" "$DEPS/licenses"
 }
 
 cmake_install() {
@@ -145,6 +163,12 @@ make_install() {
 
 # Libraries are static, so the result is a single binary that only needs the system C and C++ libraries.
 export CFLAGS="-O2 -g -fPIC"
+HARDENED_LDFLAGS=""
+if [ "$OS" = "linux" ]; then
+	# Some distributions define _FORTIFY_SOURCE themselves, and defining it twice is a warning.
+	CFLAGS="$CFLAGS -fstack-protector-strong -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2"
+	HARDENED_LDFLAGS="-Wl,-z,relro,-z,now"
+fi
 export CXXFLAGS="$CFLAGS"
 export PKG_CONFIG_LIBDIR="$DEPS/lib/pkgconfig"
 unset PKG_CONFIG_PATH || true
@@ -180,14 +204,23 @@ build_lib_leveldb() {
 	cmake_install -DLEVELDB_BUILD_TESTS=OFF -DLEVELDB_BUILD_BENCHMARKS=OFF -DLEVELDB_SNAPPY=OFF -DLEVELDB_ZSTD=OFF -DLEVELDB_TCMALLOC=OFF
 }
 build_lib_deflate() { cmake_install -DLIBDEFLATE_BUILD_GZIP=OFF -DLIBDEFLATE_BUILD_SHARED_LIB=OFF -DLIBDEFLATE_BUILD_STATIC_LIB=ON; }
-build_lib_datachannel() {
-	cmake_install -DOPENSSL_USE_STATIC_LIBS=ON -DNO_MEDIA=ON -DNO_EXAMPLES=ON -DNO_TESTS=ON
-	find build-out -name '*.a' -exec cp {} "$DEPS/lib/" \;
-}
 
-LIBRARIES="zlib openssl curl libxml2 libzip libsodium libpng libjpeg-turbo gmp sqlite lib-yaml lib-leveldb lib-deflate lib-datachannel"
+LIBRARIES="zlib openssl curl libxml2 libzip libsodium libpng libjpeg-turbo gmp sqlite lib-yaml lib-leveldb lib-deflate"
 VENDORED="$(cd "$ROOT/extensions" && ls -d */ | tr -d /)"
-EXTERNAL="parallel webrtc crypto igbinary yaml"
+# The event loop of the NetherNet library has no macOS version yet.
+if [ "$OS" = "macos" ]; then VENDORED="${VENDORED/nethernet/}"; fi
+EXTERNAL="parallel crypto igbinary yaml"
+
+# Not kept between runs like the other libraries, because its source is in this repository.
+build_nethernet() {
+	fetch mbedtls
+	cd "$ROOT/extensions/nethernet/lib"
+	rm -rf "$WORK/nethernet"
+	cmake -S . -B "$WORK/nethernet/build" -DCMAKE_BUILD_TYPE=Release -DNETHERNET_MBEDTLS_SOURCE_DIR="$SRC/mbedtls" \
+		-DCMAKE_INSTALL_PREFIX="$WORK/nethernet" -DCMAKE_INSTALL_LIBDIR=lib
+	cmake --build "$WORK/nethernet/build" --parallel "$JOBS"
+	cmake --install "$WORK/nethernet/build"
+}
 
 get_php() {
 	local e
@@ -209,22 +242,23 @@ configure_php() {
 	printf '#!/bin/sh\nexec %s --static "$@"\n' "$(command -v pkg-config)" >"$WORK/pkg-config"
 	chmod +x "$WORK/pkg-config"
 
-	local cxx="-lstdc++" system="-lpthread -lm -ldl" iconv="--with-iconv"
+	local cxx="-lstdc++" system="-lpthread -lm -ldl" iconv="--with-iconv" nethernet="--with-nethernet=$WORK/nethernet"
 	if [ "$OS" = "macos" ]; then
 		cxx="-lc++"
 		system="-lpthread -lm -lresolv -framework CoreFoundation -framework SystemConfiguration -framework CoreServices"
 		iconv="--without-iconv"
+		nethernet="--without-nethernet"
 	fi
 	# The linker reads static libraries in order, so everything the extensions need is repeated at the end.
-	PKG_CONFIG="$WORK/pkg-config" CPPFLAGS="-I$DEPS/include" LDFLAGS="-L$DEPS/lib" \
-	LIBS="-ldatachannel -lusrsctp -ljuice -lleveldb -ldeflate -lyaml -lssl -lcrypto -lz $cxx $system" \
+	PKG_CONFIG="$WORK/pkg-config" CPPFLAGS="-I$DEPS/include" LDFLAGS="-L$DEPS/lib $HARDENED_LDFLAGS" \
+	LIBS="-lleveldb -ldeflate -lyaml -lssl -lcrypto -lz $cxx $system" \
 	./configure --prefix=/usr/local --disable-cgi --disable-phpdbg --without-pear \
 		--enable-zts --enable-opcache-jit \
 		--enable-bcmath --enable-calendar --enable-ftp --enable-mbstring --disable-mbregex --enable-pcntl --enable-shmop --enable-sockets \
 		--enable-gd --with-jpeg --with-curl --with-gmp="$DEPS" --with-openssl --with-sodium --with-zip --with-zlib \
 		--enable-mysqlnd --with-mysqli=mysqlnd --with-pdo-mysql=mysqlnd "$iconv" \
-		--enable-parallel --enable-webrtc --with-libdatachannel="$DEPS" --with-crypto --enable-igbinary --with-yaml="$DEPS" \
-		--with-leveldb="$DEPS" --with-libdeflate --enable-chunkutils2 --enable-encoding
+		--enable-parallel --with-crypto --enable-igbinary --with-yaml="$DEPS" \
+		--with-leveldb="$DEPS" --with-libdeflate --enable-chunkutils2 --enable-encoding "$nethernet"
 	if [ "$OS" = "macos" ]; then
 		# PHP_REQUIRE_CXX always asks for libstdc++, which macOS does not have.
 		sed -i.bak 's/-lstdc++/-lc++/g' Makefile
@@ -234,7 +268,7 @@ configure_php() {
 compile_php() { make -C "$SRC/php" -j "$JOBS" cli; }
 
 install_php() {
-	local n f
+	local n
 	mkdir -p "$OUT/bin" "$OUT/licenses"
 	cp "$SRC/php/sapi/cli/php" "$OUT/bin/php"
 	if [ "$SYMBOLS" = "yes" ]; then
@@ -253,16 +287,15 @@ install_php() {
 		sed -i.bak -e 's/^opcache.jit=tracing/opcache.jit=disable/' -e 's/betteraltay-tracing/betteraltay-disable/' "$OUT/bin/php.ini"
 		rm "$OUT/bin/php.ini.bak" ;;
 	esac
-	for n in php $LIBRARIES $EXTERNAL $VENDORED; do
-		for f in "$SRC/$n"/LICEN[SC]E* "$SRC/$n"/COPYING* "$SRC/$n"/Copyright* "$SRC/php/ext/$n"/LICENSE*; do
-			if [ -f "$f" ]; then cp "$f" "$OUT/licenses/$n-$(basename "$f" .txt).txt"; fi
-		done
-	done
+	cp "$DEPS/licenses"/* "$OUT/licenses/"
+	for n in php mbedtls $EXTERNAL; do copy_licenses "$n" "$SRC/$n" "$OUT/licenses"; done
+	for n in $VENDORED; do copy_licenses "$n" "$SRC/php/ext/$n" "$OUT/licenses"; done
 }
 
 echo "Building for $OS $ARCH with $JOBS jobs. Logs: $LOGS"
 echo "Libraries"
 for l in $LIBRARIES; do lib "$l"; done
+if [ "$OS" = "linux" ]; then step nethernet build_nethernet; fi
 echo "PHP"
 step sources get_php
 step configure configure_php

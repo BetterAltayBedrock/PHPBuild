@@ -21,6 +21,7 @@ jobs:
     permissions:
       contents: write
       actions: read
+      attestations: read
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -50,6 +51,12 @@ jobs:
           merge-multiple: true
           run-id: ${{ steps.build.outputs.run }}
           github-token: ${{ github.token }}
+
+      - name: Check that the build workflow made these files from this commit
+        run: |
+          for file in dist/*; do
+            gh attestation verify "$file" --repo "$GH_REPO" --signer-workflow "$GH_REPO/.github/workflows/build-php-binaries.yml" --source-digest "$GITHUB_SHA"
+          done
 
       - name: Calculate the SHA-256 checksum of each file
         working-directory: dist

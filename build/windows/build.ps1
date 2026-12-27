@@ -60,7 +60,7 @@ function Invoke-Parallel($jobs) {
 Write-Host "Downloading"
 $archives = @($lock.Values | Where-Object kind -eq "archive")
 Invoke-Parallel ($archives | ForEach-Object { @{ name = "get-$($_.name)"; exe = "$env:SystemRoot\System32\curl.exe"; args = "-fsSL --retry 3 -o `"$($_.file)`" `"$($_.url)`"" } })
-$unpackTo = @{ "php-windows" = $Out; "php-devel" = "$Work\tmp"; "parallel-windows" = "$Work\tmp\parallel"; "openssl-windows" = "$Work\deps"; "zlib-windows" = "$Work\deps"; "cmake" = "$Work\tmp\cmake" }
+$unpackTo = @{ "php-windows" = $Out; "php-devel" = "$Work\tmp"; "parallel-windows" = "$Work\tmp\parallel"; "openssl-windows" = "$Work\deps"; "zlib-windows" = "$Work\deps"; "cmake" = "$Work\tmp\cmake"; "mbedtls" = "$Work\src" }
 foreach ($a in $archives) {
     if ((Get-FileHash $a.file -Algorithm SHA256).Hash -ne $a.hash) { throw "SHA-256 mismatch: $($a.name)" }
     New-Item -ItemType Directory -Force $unpackTo[$a.name] | Out-Null
@@ -68,6 +68,7 @@ foreach ($a in $archives) {
     if ($LASTEXITCODE) { throw "Could not extract $($a.name)" }
 }
 Copy-Item -Recurse "$Work\tmp\php-*-devel-*\*" "$Work\devel"
+Rename-Item (Get-Item "$Work\src\mbedtls-*").FullName "mbedtls"
 $cmake = (Get-Item "$Work\tmp\cmake\cmake-*\bin\cmake.exe").FullName
 
 Write-Host "Fetching sources"
@@ -83,15 +84,18 @@ Get-ChildItem "$Root\extensions" -Directory | ForEach-Object { Copy-Item -Recurs
 
 Write-Host "Building libraries"
 $deps = "$Work\deps"
+Move-Item "$Work\src\nethernet\lib" "$Work\src\nethernet-lib"
 $libs = [ordered]@{
     "lib-yaml"        = "-DBUILD_SHARED_LIBS=ON -DBUILD_TESTING=OFF"
     "lib-leveldb"     = "-DBUILD_SHARED_LIBS=ON -DLEVELDB_BUILD_BENCHMARKS=OFF -DLEVELDB_BUILD_TESTS=OFF -DZLIB_LIBRARY=$deps\lib\zlib_a.lib -DZLIB_INCLUDE_DIR=$deps\include"
     "lib-deflate"     = "-DLIBDEFLATE_BUILD_GZIP=OFF -DLIBDEFLATE_BUILD_SHARED_LIB=ON -DLIBDEFLATE_BUILD_STATIC_LIB=OFF"
-    "lib-datachannel" = "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL -DBUILD_SHARED_LIBS=ON -DNO_MEDIA=ON -DNO_EXAMPLES=ON -DNO_TESTS=ON"
+    "nethernet-lib"   = "-DNETHERNET_MBEDTLS_SOURCE_DIR=$Work\src\mbedtls"
 }
+# RelWithDebInfo links incrementally unless told otherwise, which leaves unused code and jump tables in the DLLs.
+$link = "-DCMAKE_SHARED_LINKER_FLAGS_RELWITHDEBINFO=`"/DEBUG /INCREMENTAL:NO /OPT:REF /OPT:ICF`""
 Invoke-Parallel ($libs.Keys | ForEach-Object {
         $b = "$Work\build\$_"
-        @{ name = $_; exe = "cmd.exe"; args = "/c $cmake -S $Work\src\$_ -B $b -G `"Visual Studio 18 2026`" -A x64 -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_PREFIX_PATH=$deps -DCMAKE_INSTALL_PREFIX=$deps $($libs[$_]) && $cmake --build $b --config RelWithDebInfo -j 4 && $cmake --install $b --config RelWithDebInfo" }
+        @{ name = $_; exe = "cmd.exe"; args = "/c $cmake -S $Work\src\$_ -B $b -G `"Visual Studio 18 2026`" -A x64 -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_PREFIX_PATH=$deps -DCMAKE_INSTALL_PREFIX=$deps $link $($libs[$_]) && $cmake --build $b --config RelWithDebInfo -j 4 && $cmake --install $b --config RelWithDebInfo" }
     })
 
 Write-Host "Building extensions"
@@ -103,7 +107,7 @@ $exts = [ordered]@{
     yaml        = '"--with-yaml=shared"'
     libdeflate  = '"--with-libdeflate=shared"'
     crypto      = '"--with-crypto=shared"'
-    webrtc      = "`"--enable-webrtc=shared`" `"--with-libdatachannel=$deps`""
+    nethernet   = "`"--with-nethernet=shared,$deps`""
 }
 Invoke-Parallel ($exts.Keys | ForEach-Object { @{ name = "ext-$_"; exe = "cmd.exe"; args = "/c $PSScriptRoot\build-ext.cmd `"$vs\VC\Auxiliary\Build\vcvars64.bat`" $Work $_ $Out $($exts[$_])" } })
 
@@ -111,11 +115,12 @@ Write-Host "Installing"
 foreach ($e in $exts.Keys) { Copy-Item "$Work\src\$e\x64\Release_TS\php_$e.dll" "$Out\ext\" }
 Copy-Item "$Work\tmp\parallel\php_parallel-*.dll" "$Out\ext\php_parallel.dll"
 Copy-Item "$Work\tmp\parallel\pthreadVC3.dll" $Out
-"datachannel", "deflate", "leveldb", "yaml" | ForEach-Object { Copy-Item "$deps\bin\$_.dll" $Out }
+"deflate", "leveldb", "yaml" | ForEach-Object { Copy-Item "$deps\bin\$_.dll" $Out }
 [IO.File]::WriteAllText("$Out\php.ini", [IO.File]::ReadAllText("$Root\config\php.ini") + [IO.File]::ReadAllText("$Root\config\windows.ini"))
 
 New-Item -ItemType Directory "$Out\licenses" | Out-Null
-foreach ($n in @($exts.Keys) + @($libs.Keys)) {
+Copy-Item "$Work\src\nethernet\NOTICE" "$Out\licenses\nethernet-NOTICE.txt"
+foreach ($n in @($exts.Keys) + @($libs.Keys) + "mbedtls") {
     Get-ChildItem "$Work\src\$n" -File | Where-Object Name -match "^(LICEN[SC]E|COPYING)" | Select-Object -First 1 | ForEach-Object { Copy-Item $_.FullName "$Out\licenses\$n.txt" }
 }
 Get-ChildItem "$Work\tmp\parallel" -File | Where-Object Name -match "^LICEN" | ForEach-Object { Copy-Item $_.FullName "$Out\licenses\parallel-$($_.Name)" }

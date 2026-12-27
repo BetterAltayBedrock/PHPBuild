@@ -30,7 +30,21 @@ static inline bool checkPaletteEntrySize(zend_long v) {
 	return true;
 }
 
+static inline bool checkBitsPerBlock(zend_long v) {
+	uint8_t casted = (uint8_t)v;
+	zend_long castedBack = (zend_long)casted;
+	if (castedBack != v) {
+		zend_throw_exception_ex(spl_ce_InvalidArgumentException, 0, "invalid bits-per-block: %zd", v);
+		return false;
+	}
+	return true;
+}
+
 static bool paletted_block_array_from_data(zval *return_value, zend_long bitsPerBlock, zend_string *wordArrayZstr, HashTable *paletteHt) {
+	if (!checkBitsPerBlock(bitsPerBlock)) {
+		return false;
+	}
+
 	object_init_ex(return_value, paletted_block_array_entry);
 	paletted_block_array_obj *intern = fetch_from_zend_object<paletted_block_array_obj>(Z_OBJ_P(return_value));
 
@@ -48,6 +62,11 @@ static bool paletted_block_array_from_data(zval *return_value, zend_long bitsPer
 		zend_hash_move_forward_ex(paletteHt, &pos)
 		) {
 
+		ZVAL_DEREF(current);
+		if (Z_TYPE_P(current) != IS_LONG) {
+			zend_type_error("palette entries must be of type int, %s given", zend_zval_value_name(current));
+			return false;
+		}
 		if (!checkPaletteEntrySize(Z_LVAL_P(current))) {
 			return false;
 		}
@@ -214,6 +233,11 @@ PALETTED_BLOCK_ARRAY_METHOD(__construct) {
 	}
 
 	paletted_block_array_obj *intern = fetch_from_zend_object<paletted_block_array_obj>(Z_OBJ_P(getThis()));
+	if (intern->container.isInitialized()) {
+		zend_throw_error(NULL, "Object is already constructed");
+		return;
+	}
+
 	try {
 		new(&intern->container) NormalBlockArrayContainer((Block)fillEntry, 0);
 	}
@@ -284,6 +308,10 @@ PALETTED_BLOCK_ARRAY_METHOD(set) {
 		Z_PARAM_LONG(val)
 	ZEND_PARSE_PARAMETERS_END();
 
+	if (!checkPaletteEntrySize(val)) {
+		return;
+	}
+
 	paletted_block_array_obj *intern = fetch_from_zend_object<paletted_block_array_obj>(Z_OBJ_P(getThis()));
 	intern->container.set(x, y, z, val);
 }
@@ -295,6 +323,10 @@ PALETTED_BLOCK_ARRAY_METHOD(replaceAll) {
 		Z_PARAM_LONG(oldVal)
 		Z_PARAM_LONG(newVal)
 	ZEND_PARSE_PARAMETERS_END();
+
+	if (!checkPaletteEntrySize(oldVal) || !checkPaletteEntrySize(newVal)) {
+		return;
+	}
 
 	paletted_block_array_obj *intern = fetch_from_zend_object<paletted_block_array_obj>(Z_OBJ_P(getThis()));
 	intern->container.replaceAll(oldVal, newVal);
@@ -319,15 +351,12 @@ PALETTED_BLOCK_ARRAY_METHOD(getExpectedWordArraySize) {
 		Z_PARAM_LONG(bitsPerBlock)
 	ZEND_PARSE_PARAMETERS_END();
 
-	uint8_t casted = (uint8_t)bitsPerBlock;
-	zend_long castedBack = (zend_long)casted;
-	if (bitsPerBlock != castedBack) {
-		zend_throw_exception_ex(spl_ce_InvalidArgumentException, 0, "invalid bits-per-block: %zd", bitsPerBlock);
+	if (!checkBitsPerBlock(bitsPerBlock)) {
 		return;
 	}
 
 	try {
-		RETURN_LONG((zend_long)NormalBlockArrayContainer::getExpectedPayloadSize(casted));
+		RETURN_LONG((zend_long)NormalBlockArrayContainer::getExpectedPayloadSize((uint8_t)bitsPerBlock));
 	}
 	catch (std::invalid_argument &e) {
 		zend_throw_exception_ex(spl_ce_InvalidArgumentException, 0, "%s", e.what());

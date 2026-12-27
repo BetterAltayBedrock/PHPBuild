@@ -44,6 +44,20 @@
 		return; \
 	}
 
+/* Constructing an object again would lose the handle it holds, while other objects may still be using it */
+#define LEVELDB_CHECK_NOT_CONSTRUCTED(handle) \
+	if ((handle) != NULL) { \
+		zend_throw_error(NULL, "Object is already constructed"); \
+		return; \
+	}
+
+/* The batch is missing if the constructor did not run, for example in an unserialized object */
+#define LEVELDB_CHECK_BATCH(batch_object) \
+	if ((batch_object)->batch == NULL) { \
+		zend_throw_exception(php_leveldb_ce_LevelDBException, "Write batch is not initialized", 0); \
+		return; \
+	}
+
 /* PHP-LevelDB MAGIC identifier don't change this */
 #define PHP_LEVELDB_CUSTOM_COMPARATOR_NAME "php_leveldb.custom_comparator"
 
@@ -118,6 +132,9 @@ typedef struct {
 	/* custom comparator */
 	leveldb_comparator_t *comparator;
 	zend_string *callable_name;
+
+	/* block cache, only if block_cache_size was given. LevelDB leaves freeing it to us */
+	leveldb_cache_t *cache;
 	zend_object std;
 } leveldb_object;
 
@@ -161,18 +178,33 @@ typedef struct {
 #define LEVELDB_WRITE_BATCH_OBJ_FROM_ZOBJ(obj) LEVELDB_INTERNAL_OBJ_FROM_ZOBJ(leveldb_write_batch_object, obj)
 #define LEVELDB_ITERATOR_OBJ_FROM_ZOBJ(obj) LEVELDB_INTERNAL_OBJ_FROM_ZOBJ(leveldb_iterator_object, obj)
 
+/* Frees what the open options created. The db may use it until it is closed */
+static void php_leveldb_free_open_handles(leveldb_comparator_t **comparator, zend_string **callable_name, leveldb_cache_t **cache)
+{
+	if (*comparator) {
+		leveldb_comparator_destroy(*comparator);
+		*comparator = NULL;
+		zend_string_release(*callable_name);
+		*callable_name = NULL;
+	}
+
+	if (*cache) {
+		leveldb_cache_destroy(*cache);
+		*cache = NULL;
+	}
+}
+
 void php_leveldb_object_free(zend_object *std)
 {
 	leveldb_object *obj = LEVELDB_OBJ_FROM_ZOBJ(std);
 
 	if (obj->db) {
 		leveldb_close(obj->db);
+		/* on shutdown, iterators and snapshots of this db may be freed after it */
+		obj->db = NULL;
 	}
 
-	if (obj->comparator) {
-		leveldb_comparator_destroy(obj->comparator);
-		zend_string_release(obj->callable_name);
-	}
+	php_leveldb_free_open_handles(&obj->comparator, &obj->callable_name, &obj->cache);
 
 	zend_object_std_dtor(std);
 }
@@ -206,8 +238,10 @@ void php_leveldb_iterator_object_free(zend_object *std)
 {
 	leveldb_iterator_object *obj = LEVELDB_ITERATOR_OBJ_FROM_ZOBJ(std);
 
-	if (obj->db && obj->db->db && obj->iterator) {
-		leveldb_iter_destroy(obj->iterator);
+	if (obj->db) {
+		if (obj->db->db && obj->iterator) {
+			leveldb_iter_destroy(obj->iterator);
+		}
 		/* decr. obj counter */
 		zval_ptr_dtor(&obj->zdb);
 	}
@@ -412,7 +446,7 @@ static const char* leveldb_custom_comparator_name(void *stat)
 	return PHP_LEVELDB_CUSTOM_COMPARATOR_NAME;
 }
 
-static inline leveldb_options_t* php_leveldb_get_open_options(zval *options_zv, leveldb_comparator_t **out_comparator, zend_string **callable_name)
+static inline leveldb_options_t* php_leveldb_get_open_options(zval *options_zv, leveldb_comparator_t **out_comparator, zend_string **callable_name, leveldb_cache_t **out_cache)
 {
 	zval *value;
 	HashTable *ht;
@@ -440,41 +474,37 @@ static inline leveldb_options_t* php_leveldb_get_open_options(zval *options_zv, 
 	}
 
 	if ((value = zend_hash_str_find(ht, ZEND_STRL("write_buffer_size"))) != NULL) {
-		convert_to_long(value);
-		leveldb_options_set_write_buffer_size(options, Z_LVAL_P(value));
+		leveldb_options_set_write_buffer_size(options, zval_get_long(value));
 	}
 
 	if ((value = zend_hash_str_find(ht, ZEND_STRL("max_open_files"))) != NULL) {
-		convert_to_long(value);
-		leveldb_options_set_max_open_files(options, Z_LVAL_P(value));
+		leveldb_options_set_max_open_files(options, zval_get_long(value));
 	}
 
 	if ((value = zend_hash_str_find(ht, ZEND_STRL("block_size"))) != NULL) {
-		convert_to_long(value);
-		leveldb_options_set_block_size(options, Z_LVAL_P(value));
+		leveldb_options_set_block_size(options, zval_get_long(value));
 	}
 
 	if ((value = zend_hash_str_find(ht, ZEND_STRL("block_cache_size"))) != NULL) {
-		convert_to_long(value);
-		leveldb_options_set_cache(options, leveldb_cache_create_lru(Z_LVAL_P(value)));
+		*out_cache = leveldb_cache_create_lru(zval_get_long(value));
+		leveldb_options_set_cache(options, *out_cache);
 	}
 
 	if ((value = zend_hash_str_find(ht, ZEND_STRL("block_restart_interval"))) != NULL) {
-		convert_to_long(value);
-		leveldb_options_set_block_restart_interval(options, Z_LVAL_P(value));
+		leveldb_options_set_block_restart_interval(options, zval_get_long(value));
 	}
 
 	if ((value = zend_hash_str_find(ht, ZEND_STRL("compression"))) != NULL) {
-		convert_to_long(value);
+		zend_long compression = zval_get_long(value);
 
-		switch (Z_LVAL_P(value))
+		switch (compression)
 		{
 		case leveldb_no_compression:
 		case leveldb_snappy_compression:
 		case leveldb_zlib_compression:
 		case leveldb_zstd_compression:
 		case leveldb_zlib_raw_compression:
-			leveldb_options_set_compression(options, Z_LVAL_P(value));
+			leveldb_options_set_compression(options, compression);
 			break;
 		default:
 			php_error_docref(NULL, E_WARNING, "Unsupported compression type");
@@ -492,6 +522,7 @@ static inline leveldb_options_t* php_leveldb_get_open_options(zval *options_zv, 
 			zend_string_release(*callable_name);
 			*callable_name = NULL;
 
+			php_leveldb_free_open_handles(out_comparator, callable_name, out_cache);
 			leveldb_options_destroy(options);
 
 			return NULL;
@@ -639,11 +670,9 @@ PHP_METHOD(LevelDB, __construct)
 
 	intern = LEVELDB_OBJ_FROM_ZV(getThis());
 
-	if (intern->db) {
-		leveldb_close(intern->db);
-	}
+	LEVELDB_CHECK_NOT_CONSTRUCTED(intern->db);
 
-	openoptions = php_leveldb_get_open_options(options_zv, &intern->comparator, &intern->callable_name);
+	openoptions = php_leveldb_get_open_options(options_zv, &intern->comparator, &intern->callable_name, &intern->cache);
 
 	if (!openoptions) {
 		return;
@@ -655,6 +684,10 @@ PHP_METHOD(LevelDB, __construct)
 	db = leveldb_open(openoptions, (const char *)name, &err);
 
 	leveldb_options_destroy(openoptions);
+
+	if (err) {
+		php_leveldb_free_open_handles(&intern->comparator, &intern->callable_name, &intern->cache);
+	}
 
 	LEVELDB_CHECK_ERROR(err);
 
@@ -675,7 +708,7 @@ PHP_METHOD(LevelDB, get)
 	leveldb_readoptions_t *readoptions;
 	leveldb_object *intern;
 
-	if (zend_parse_parameters(ZEND_NUM_ARGS(), "s|z",
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "s|a!",
 			&key, &key_len, &readoptions_zv) == FAILURE) {
 		return;
 	}
@@ -684,6 +717,11 @@ PHP_METHOD(LevelDB, get)
 	LEVELDB_CHECK_DB_NOT_CLOSED(intern);
 
 	readoptions = php_leveldb_get_readoptions(intern, readoptions_zv);
+
+	if (!readoptions) {
+		return;
+	}
+
 	value = leveldb_get(intern->db, readoptions, key, key_len, &value_len, &err);
 	leveldb_readoptions_destroy(readoptions);
 
@@ -712,7 +750,7 @@ PHP_METHOD(LevelDB, set)
 	leveldb_writeoptions_t *writeoptions;
 	leveldb_object *intern;
 
-	if (zend_parse_parameters(ZEND_NUM_ARGS(), "ss|z",
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "ss|a!",
 			&key, &key_len, &value, &value_len, &writeoptions_zv) == FAILURE) {
 		return;
 	}
@@ -742,7 +780,7 @@ PHP_METHOD(LevelDB, delete)
 	leveldb_writeoptions_t *writeoptions;
 	leveldb_object *intern;
 
-	if (zend_parse_parameters(ZEND_NUM_ARGS(), "s|z",
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "s|a!",
 			&key, &key_len, &writeoptions_zv) == FAILURE) {
 		return;
 	}
@@ -776,7 +814,7 @@ PHP_METHOD(LevelDB, write)
 	leveldb_writeoptions_t *writeoptions;
 	leveldb_write_batch_object *write_batch_object;
 
-	if (zend_parse_parameters(ZEND_NUM_ARGS(), "O|z",
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "O|a!",
 			&write_batch, php_leveldb_write_batch_class_entry, &writeoptions_zv) == FAILURE) {
 		return;
 	}
@@ -784,8 +822,10 @@ PHP_METHOD(LevelDB, write)
 	intern = LEVELDB_OBJ_FROM_ZV(getThis());
 	LEVELDB_CHECK_DB_NOT_CLOSED(intern);
 
-	writeoptions = php_leveldb_get_writeoptions(intern, writeoptions_zv);
 	write_batch_object = LEVELDB_WRITE_BATCH_OBJ_FROM_ZV(write_batch);
+	LEVELDB_CHECK_BATCH(write_batch_object);
+
+	writeoptions = php_leveldb_get_writeoptions(intern, writeoptions_zv);
 
 	leveldb_write(intern->db, writeoptions, write_batch_object->batch, &err);
 	leveldb_writeoptions_destroy(writeoptions);
@@ -841,6 +881,21 @@ PHP_METHOD(LevelDB, compactRange)
 }
 /* }}} */
 
+static bool php_leveldb_check_range_keys(HashTable *keys)
+{
+	zval *key;
+
+	ZEND_HASH_FOREACH_VAL(keys, key) {
+		ZVAL_DEREF(key);
+		if (Z_TYPE_P(key) != IS_STRING) {
+			zend_type_error("Range keys must be of type string, %s given", zend_zval_value_name(key));
+			return false;
+		}
+	} ZEND_HASH_FOREACH_END();
+
+	return true;
+}
+
 /*	{{{ proto mixed LevelDB::getApproximateSizes(array $start, array $limit)
 	Get the approximate number of bytes of file system space used by one or more key ranges
 	or return false on failure */
@@ -868,6 +923,10 @@ PHP_METHOD(LevelDB, getApproximateSizes)
 		RETURN_FALSE;
 	}
 
+	if (!php_leveldb_check_range_keys(Z_ARRVAL_P(start)) || !php_leveldb_check_range_keys(Z_ARRVAL_P(limit))) {
+		return;
+	}
+
 	array_init(return_value);
 
 	start_key = emalloc(num_ranges * sizeof(char *));
@@ -882,6 +941,8 @@ PHP_METHOD(LevelDB, getApproximateSizes)
 	while ((start_val = zend_hash_get_current_data_ex(Z_ARRVAL_P(start), &pos_start)) != NULL &&
 		(limit_val = zend_hash_get_current_data_ex(Z_ARRVAL_P(limit), &pos_limit)) != NULL) {
 
+		ZVAL_DEREF(start_val);
+		ZVAL_DEREF(limit_val);
 		start_key[i] = Z_STRVAL_P(start_val);
 		start_len[i] = Z_STRLEN_P(start_val);
 		limit_key[i] = Z_STRVAL_P(limit_val);
@@ -977,15 +1038,16 @@ PHP_METHOD(LevelDB, destroy)
 	zend_string *callable_name = NULL;
 	leveldb_options_t *options;
 	leveldb_comparator_t *comparator = NULL;
+	leveldb_cache_t *cache = NULL;
 
-	if (zend_parse_parameters(ZEND_NUM_ARGS(), "s|z",
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "s|a!",
 			&name, &name_len, &options_zv) == FAILURE) {
 		return;
 	}
 
 	LEVELDB_CHECK_OPEN_BASEDIR(name);
 
-	options = php_leveldb_get_open_options(options_zv, &comparator, &callable_name);
+	options = php_leveldb_get_open_options(options_zv, &comparator, &callable_name, &cache);
 
 	if (!options) {
 		return;
@@ -993,10 +1055,7 @@ PHP_METHOD(LevelDB, destroy)
 
 	leveldb_destroy_db(options, name, &err);
 
-	if (comparator) {
-		leveldb_comparator_destroy(comparator);
-		zend_string_release(callable_name);
-	}
+	php_leveldb_free_open_handles(&comparator, &callable_name, &cache);
 
 	leveldb_options_destroy(options);
 
@@ -1012,21 +1071,22 @@ PHP_METHOD(LevelDB, repair)
 {
 	char *name;
 	size_t name_len;
-	zval *options_zv;
+	zval *options_zv = NULL;
 
 	char *err = NULL;
 	zend_string *callable_name = NULL;
 	leveldb_options_t *options;
 	leveldb_comparator_t *comparator = NULL;
+	leveldb_cache_t *cache = NULL;
 
-	if (zend_parse_parameters(ZEND_NUM_ARGS(), "s|z",
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "s|a!",
 			&name, &name_len, &options_zv) == FAILURE) {
 		return;
 	}
 
 	LEVELDB_CHECK_OPEN_BASEDIR(name);
 
-	options = php_leveldb_get_open_options(options_zv, &comparator, &callable_name);
+	options = php_leveldb_get_open_options(options_zv, &comparator, &callable_name, &cache);
 
 	if (!options) {
 		return;
@@ -1034,10 +1094,7 @@ PHP_METHOD(LevelDB, repair)
 
 	leveldb_repair_db(options, name, &err);
 
-	if (comparator) {
-		leveldb_comparator_destroy(comparator);
-		zend_string_release(callable_name);
-	}
+	php_leveldb_free_open_handles(&comparator, &callable_name, &cache);
 
 	leveldb_options_destroy(options);
 
@@ -1059,6 +1116,7 @@ PHP_METHOD(LevelDBWriteBatch, __construct)
 	}
 
 	intern = LEVELDB_WRITE_BATCH_OBJ_FROM_ZV(getThis());
+	LEVELDB_CHECK_NOT_CONSTRUCTED(intern->batch);
 	batch = leveldb_writebatch_create();
 
 	intern->batch = batch;
@@ -1082,6 +1140,7 @@ PHP_METHOD(LevelDBWriteBatch, set)
 	}
 
 	intern = LEVELDB_WRITE_BATCH_OBJ_FROM_ZV(getThis());
+	LEVELDB_CHECK_BATCH(intern);
 	leveldb_writebatch_put(intern->batch, key, key_len, value, value_len);
 
 	RETURN_TRUE;
@@ -1102,6 +1161,7 @@ PHP_METHOD(LevelDBWriteBatch, delete)
 	}
 
 	intern = LEVELDB_WRITE_BATCH_OBJ_FROM_ZV(getThis());
+	LEVELDB_CHECK_BATCH(intern);
 	leveldb_writebatch_delete(intern->batch, key, key_len);
 
 	RETURN_TRUE;
@@ -1119,6 +1179,7 @@ PHP_METHOD(LevelDBWriteBatch, clear)
 	}
 
 	intern = LEVELDB_WRITE_BATCH_OBJ_FROM_ZV(getThis());
+	LEVELDB_CHECK_BATCH(intern);
 	leveldb_writebatch_clear(intern->batch);
 
 	RETURN_TRUE;
@@ -1128,7 +1189,7 @@ PHP_METHOD(LevelDBWriteBatch, clear)
 
 /* {{{ forward declarations to the iterator handlers */
 static void leveldb_iterator_dtor(zend_object_iterator *iter);
-static int leveldb_iterator_valid(zend_object_iterator *iter);
+static zend_result leveldb_iterator_valid(zend_object_iterator *iter);
 static zval* leveldb_iterator_current_data(zend_object_iterator *iter);
 
 static void leveldb_iterator_current_key(zend_object_iterator *iter, zval *key);
@@ -1208,7 +1269,7 @@ static void leveldb_iterator_dtor(zend_object_iterator *iter)
 /* }}} */
 
 /* {{{ leveldb_iterator_valid */
-static int leveldb_iterator_valid(zend_object_iterator *iter)
+static zend_result leveldb_iterator_valid(zend_object_iterator *iter)
 {
 	leveldb_iterator_object *iterator_obj = ((leveldb_iterator_iterator *)iter)->iterator_obj;
 
@@ -1296,12 +1357,15 @@ PHP_METHOD(LevelDBIterator, __construct)
 	leveldb_iterator_object *intern;
 	leveldb_readoptions_t *readoptions;
 
-	if (zend_parse_parameters(ZEND_NUM_ARGS(), "O|z",
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "O|a!",
 			&db_zv, php_leveldb_class_entry, &readoptions_zv) == FAILURE) {
 		return;
 	}
 
 	intern = LEVELDB_ITERATOR_OBJ_FROM_ZV(getThis());
+	/* also set after destroy(), when there is no iterator anymore */
+	LEVELDB_CHECK_NOT_CONSTRUCTED(intern->db);
+
 	db_obj = LEVELDB_OBJ_FROM_ZV(db_zv);
 	LEVELDB_CHECK_DB_NOT_CLOSED(db_obj);
 
@@ -1538,6 +1602,8 @@ PHP_METHOD(LevelDBSnapshot, __construct)
 	}
 
 	intern = LEVELDB_SNAPSHOT_OBJ_FROM_ZV(getThis());
+	LEVELDB_CHECK_NOT_CONSTRUCTED(intern->snapshot);
+
 	db_obj = LEVELDB_OBJ_FROM_ZV(db_zv);
 	LEVELDB_CHECK_DB_NOT_CLOSED(db_obj);
 
@@ -1569,6 +1635,8 @@ PHP_METHOD(LevelDBSnapshot, release)
 	leveldb_release_snapshot(db->db, intern->snapshot);
 	intern->snapshot = NULL;
 	intern->db = NULL;
+	/* decr. obj counter */
+	zval_ptr_dtor(&intern->zdb);
 }
 /*	}}} */
 
@@ -1583,6 +1651,7 @@ PHP_MINIT_FUNCTION(leveldb)
 	memcpy(& class_type##_handlers, zend_get_std_object_handlers(), sizeof(zend_object_handlers)); \
 	class_type##_handlers.offset = offsetof(class_type, std); \
 	class_type##_handlers.dtor_obj = zend_objects_destroy_object;\
+	class_type##_handlers.clone_obj = NULL;\
 	class_type##_handlers.free_obj = php_##class_type##_free;
 
 	DECLARE_OBJ_HANDLERS(leveldb_object);

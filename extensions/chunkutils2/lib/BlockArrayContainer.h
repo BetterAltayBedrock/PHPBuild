@@ -86,6 +86,11 @@ public:
 		delete blockArray;
 	}
 
+	// False only for the zeroed memory of an object whose constructor has not run (or has failed).
+	bool isInitialized() const {
+		return blockArray != nullptr;
+	}
+
 	// A godawful hack to avoid thousands of virtual calls during conversion and other things.
 	template<typename ReturnType, typename Visited>
 	ReturnType specializeForArraySize(Visited& v) {

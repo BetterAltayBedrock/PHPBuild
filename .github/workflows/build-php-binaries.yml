@@ -65,8 +65,16 @@ jobs:
       - name: Test several threads working at once
         run: out/bin/php7/bin/php tests/threads.php 30 4
 
-      - name: Test a WebRTC connection between two threads
-        run: out/bin/php7/bin/php tests/webrtc.php
+      - name: Test NetherNet connections between threads
+        if: runner.os == 'Linux' # not available on macOS yet
+        run: out/bin/php7/bin/php tests/nethernet.php
+
+      - name: Run the C tests of the NetherNet library
+        if: runner.os == 'Linux'
+        run: |
+          cmake -S extensions/nethernet/lib -B work/nethernet-tests -DNETHERNET_BUILD_TESTS=ON -DNETHERNET_MBEDTLS_SOURCE_DIR="$PWD/work/src/mbedtls" -DCMAKE_BUILD_TYPE=Release
+          cmake --build work/nethernet-tests --config Release --parallel 4
+          ctest --test-dir work/nethernet-tests -C Release --output-on-failure --parallel 4
 
       - name: Run the test suites of the extensions
         run: out/bin/php7/bin/php tests/extensions.php work/src/php/run-tests.php work/src/php/ext
@@ -115,9 +123,16 @@ jobs:
         shell: cmd
         run: out\bin\php\php.exe tests\threads.php 30 4
 
-      - name: Test a WebRTC connection between two threads
+      - name: Test NetherNet connections between threads
         shell: cmd
-        run: out\bin\php\php.exe tests\webrtc.php
+        run: out\bin\php\php.exe tests\nethernet.php
+
+      - name: Run the C tests of the NetherNet library
+        shell: bash
+        run: |
+          cmake -S extensions/nethernet/lib -B work/nethernet-tests -DNETHERNET_BUILD_TESTS=ON -DNETHERNET_MBEDTLS_SOURCE_DIR="$(pwd -W)/work/src/mbedtls" -DCMAKE_BUILD_TYPE=Release
+          cmake --build work/nethernet-tests --config Release --parallel 4
+          ctest --test-dir work/nethernet-tests -C Release --output-on-failure --parallel 4
 
       - name: Run the test suites of the extensions
         shell: cmd

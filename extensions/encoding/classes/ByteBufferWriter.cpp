@@ -49,6 +49,8 @@ static void writer_free(zend_object* std) {
 	auto object = fetch_from_zend_object<byte_buffer_writer_zend_object>(std);
 
 	efree(object->writer.buffer);
+
+	zend_object_std_dtor(std);
 }
 
 static int writer_compare_objects(zval* obj1, zval* obj2) {
@@ -209,7 +211,7 @@ static zval* fetch_serialized_property(HashTable* data, const char* name, int ty
 		return NULL;
 	}
 	if (Z_TYPE_P(zv) != type) {
-		zend_throw_exception_ex(NULL, 0, "\"%s\" in serialized data should be of type %s, but have %s", name, zend_zval_type_name(zv), zend_get_type_by_const(type));
+		zend_throw_exception_ex(NULL, 0, "\"%s\" in serialized data should be of type %s, but have %s", name, zend_get_type_by_const(type), zend_zval_type_name(zv));
 		return NULL;
 	}
 
@@ -229,6 +231,11 @@ WRITER_METHOD(__unserialize) {
 	}
 	zval* offset = fetch_serialized_property(data, "offset", IS_LONG);
 	if (offset == NULL) {
+		return;
+	}
+
+	if (Z_LVAL_P(offset) < 0 || static_cast<size_t>(Z_LVAL_P(offset)) > Z_STRLEN_P(buffer)) {
+		zend_value_error("Offset must not be less than zero or greater than the buffer size");
 		return;
 	}
 

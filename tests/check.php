@@ -7,11 +7,16 @@ declare(strict_types=1);
 const REQUIRED = [
 	"bcmath", "chunkutils2", "crypto", "ctype", "curl", "encoding", "fileinfo", "gd", "gmp", "hash", "igbinary", "json",
 	"leveldb", "libdeflate", "mbstring", "mysqli", "openssl", "parallel", "pdo_mysql", "pdo_sqlite", "phar", "sockets",
-	"sodium", "sqlite3", "webrtc", "yaml", "zip", "zlib"
+	"sodium", "sqlite3", "yaml", "zip", "zlib"
 ];
 
+$required = REQUIRED;
+if(PHP_OS_FAMILY !== "Darwin"){
+	$required[] = "nethernet"; // its library has no macOS version yet
+}
+
 $errors = [];
-foreach(REQUIRED as $extension){
+foreach($required as $extension){
 	if(!extension_loaded($extension)){
 		$errors[] = "missing extension: $extension";
 	}

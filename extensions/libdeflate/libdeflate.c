@@ -94,6 +94,7 @@ static inline zend_string* php_libdeflate_compress(zend_string *data, zend_long 
 	size_t actualSize = compressFunc(compressor, ZSTR_VAL(data), ZSTR_LEN(data), output, compressBound);
 
 	if (actualSize == 0){
+		efree(output);
 		zend_throw_exception_ex(spl_ce_RuntimeException, 0, "Too small buffer provided (this is a bug)");
 		return NULL;
 	}

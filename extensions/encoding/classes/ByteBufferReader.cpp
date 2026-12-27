@@ -40,6 +40,8 @@ static void reader_free(zend_object* std) {
 	auto object = fetch_from_zend_object<byte_buffer_reader_zend_object>(std);
 
 	zend_string_release_ex(object->reader.buffer, 0);
+
+	zend_object_std_dtor(std);
 }
 
 static int reader_compare_objects(zval* obj1, zval* obj2) {
@@ -160,7 +162,7 @@ static zval* fetch_serialized_property(HashTable* data, const char* name, int ty
 		return NULL;
 	}
 	if (Z_TYPE_P(zv) != type) {
-		zend_throw_exception_ex(NULL, 0, "\"%s\" in serialized data should be of type %s, but have %s", name, zend_zval_type_name(zv), zend_get_type_by_const(type));
+		zend_throw_exception_ex(NULL, 0, "\"%s\" in serialized data should be of type %s, but have %s", name, zend_get_type_by_const(type), zend_zval_type_name(zv));
 		return NULL;
 	}
 
@@ -183,7 +185,14 @@ READER_METHOD(__unserialize) {
 		return;
 	}
 
+	if (Z_LVAL_P(offset) < 0 || static_cast<size_t>(Z_LVAL_P(offset)) > Z_STRLEN_P(buffer)) {
+		zend_value_error("Offset must not be less than zero or greater than the available data size");
+		return;
+	}
+
 	auto object = READER_THIS();
+	//the object already has a buffer: an empty one from its creation, or a real one if __unserialize() is called directly
+	zend_string_release_ex(object->reader.buffer, 0);
 
 	reader_init_properties(object, Z_STR_P(buffer), Z_LVAL_P(offset));
 }

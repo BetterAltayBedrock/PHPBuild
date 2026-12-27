@@ -7,7 +7,7 @@
 | `sources.lock` | Every download, with its version and hash |
 | `build/windows`, `build/unix` | Build scripts |
 | `config` | The `php.ini` that ships with the binary |
-| `extensions` | Extensions maintained here because upstream archived them |
+| `extensions` | Extensions maintained here: the NetherNet transport, and those that upstream archived |
 | `patches` | Fixes applied to a `git` entry of `sources.lock`, as `<name>.patch` |
 | `tests` | Checks that run against the finished binary |
 
@@ -19,7 +19,8 @@ GitHub Actions runs all of them on every platform for each commit that reaches `
 |---|---|
 | `php tests/check.php` | Extensions, thread safety and JIT mode |
 | `php tests/threads.php 30 4` | 30 seconds of work in 4 threads, compared with results computed without JIT |
-| `php tests/webrtc.php` | A WebRTC connection between two threads |
+| `php tests/nethernet.php` | NetherNet server and clients in different threads (Windows and Linux) |
+| `ctest` in a build of `extensions/nethernet/lib` with `-DNETHERNET_BUILD_TESTS=ON` | The C library of the NetherNet transport (Windows and Linux) |
 | `php tests/extensions.php <run-tests.php> <sources>` | The test suites of the extensions |
 
 A test may only be added to `tests/known-failures.txt` with the reason it fails and why that is harmless.
@@ -38,4 +39,4 @@ Add it to `sources.lock`, to both build scripts, to `config/windows.ini` and to 
 
 ## Releasing
 
-When the latest commit in `release` has passed on every platform, open the Actions tab, choose "Publish a release with the PHP binaries", run it on `release` and enter a name such as `php-8.6.1-1` (PHP version and build number).
+When the latest commit in `release` has passed on every platform, open the Actions tab, choose "Publish a release with the PHP binaries", run it on `release` and enter a name such as `php-8.6.1-1` (PHP version and build number). Before publishing, the workflow checks the attestation of every file, so only files that the build workflow made from that commit are released.

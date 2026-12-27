@@ -16,7 +16,27 @@ Builds the PHP binary that [BetterAltay](https://github.com/BetterAltayBedrock/B
 | `linux-arm64` | Ubuntu 22.04, needs glibc 2.35 or newer | off |
 | `macos-arm64` | macOS 15 | off |
 
-JIT is off on arm64 because PHP has open bugs there ([php-src#26520](https://github.com/php/php-src/issues/26520), [php-src#26394](https://github.com/php/php-src/issues/26394)). Android and Intel Macs are not built.
+Android and Intel Macs are not built.
+
+### Why JIT is off on macOS and Linux arm64
+
+It is a precaution, not a missing feature: JIT is compiled into those binaries and PHP 8.6 supports it there. PHP has two open bugs in the `tracing` mode on arm64 processors:
+
+| Bug | What can happen |
+|---|---|
+| [php-src#26520](https://github.com/php/php-src/issues/26520) | The process aborts without any message |
+| [php-src#26394](https://github.com/php/php-src/issues/26394) | Compiled code jumps to the wrong place, then crashes or computes wrong values |
+
+On a server that means random crashes or damaged worlds. The x64 platforms use `tracing`.
+
+The tests of the arm64 binaries run with JIT off, so no JIT mode has been tested there. To try it anyway, change both lines in the `php.ini` next to the `php` binary, and do not use it in production:
+
+```ini
+opcache.jit=tracing
+opcache.cache_id=betteraltay-tracing
+```
+
+JIT can be turned on by default once PHP fixes both bugs and the thread test passes on arm64 with it. The change is made in `install_php`, in [`build/unix/build.sh`](build/unix/build.sh).
 
 ## Install
 
@@ -57,7 +77,6 @@ The result goes to `out/bin`, and downloads, sources and logs to `work`. Neither
 | Extension | Used for | Source |
 |---|---|---|
 | `parallel` | Threads | [krakjoe/parallel](https://github.com/krakjoe/parallel) |
-| `webrtc` | NetherNet transport | [axolotl-pm/ext-webrtc](https://github.com/axolotl-pm/ext-webrtc) |
 | `crypto` | Session encryption | [bukka/php-crypto](https://github.com/bukka/php-crypto) |
 | `igbinary` | Fast serialization | [igbinary/igbinary](https://github.com/igbinary/igbinary) |
 | `yaml` | Configuration files | [php/pecl-file_formats-yaml](https://github.com/php/pecl-file_formats-yaml) |
@@ -65,6 +84,7 @@ The result goes to `out/bin`, and downloads, sources and logs to `work`. Neither
 | `encoding` | Packet encoding | [`extensions/encoding`](extensions/encoding) |
 | `leveldb` | World storage | [`extensions/leveldb`](extensions/leveldb) |
 | `libdeflate` | Packet compression | [`extensions/libdeflate`](extensions/libdeflate) |
+| `nethernet` | Player connections. Not on macOS yet | [`extensions/nethernet`](extensions/nethernet) |
 
 Extensions that ship with PHP are included as well: bcmath, curl, fileinfo, gd, gmp, mbstring, mysqli, openssl, PDO (MySQL and SQLite), sockets, sodium, sqlite3, zip and zlib, among others.
 
