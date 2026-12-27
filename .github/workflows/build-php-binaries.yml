@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-linux-and-macos:
+  build-linux:
     name: Build and test PHP for ${{ matrix.description }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
@@ -27,19 +27,14 @@ jobs:
           # The oldest Ubuntu available decides the oldest glibc the binary runs on.
           - { name: linux-x64, description: Linux x64, runner: ubuntu-22.04 }
           - { name: linux-arm64, description: Linux arm64, runner: ubuntu-22.04-arm }
-          - { name: macos-arm64, description: macOS arm64, runner: macos-15 }
     steps:
       - name: Download the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install the compilers and build tools
         run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then
-            brew install --quiet autoconf automake libtool nasm pkgconf
-          else
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq autoconf automake bison cmake g++ libtool-bin make nasm pkg-config re2c
-          fi
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq autoconf automake bison cmake g++ libtool-bin make nasm pkg-config re2c
 
       - name: Restore the libraries compiled in earlier runs
         id: libraries
@@ -69,11 +64,9 @@ jobs:
         run: out/bin/php7/bin/php tests/parallel.php
 
       - name: Test NetherNet connections between threads
-        if: runner.os == 'Linux' # not available on macOS yet
         run: out/bin/php7/bin/php tests/nethernet.php
 
       - name: Run the C tests of the NetherNet library
-        if: runner.os == 'Linux'
         run: |
           cmake -S extensions/nethernet/lib -B work/nethernet-tests -DNETHERNET_BUILD_TESTS=ON -DNETHERNET_MBEDTLS_SOURCE_DIR="$PWD/work/src/mbedtls" -DCMAKE_BUILD_TYPE=Release
           cmake --build work/nethernet-tests --config Release --parallel 4
@@ -174,7 +167,7 @@ jobs:
   # Runs only if every platform passed, so a release always has all of them.
   publish-release:
     name: Publish the release with every PHP binary
-    needs: [build-linux-and-macos, build-windows]
+    needs: [build-linux, build-windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -198,7 +191,7 @@ jobs:
       - name: Choose the next release tag
         id: release
         run: |
-          version="$(ls dist | sed -nE 's/^betteraltay-php-([0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z]*)-(windows|linux|macos)-.*/\1/p' | sort -u)"
+          version="$(ls dist | sed -nE 's/^betteraltay-php-([0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z]*)-(windows|linux)-.*/\1/p' | sort -u)"
           if [ "$(wc -w <<< "$version")" != 1 ]; then
             echo "::error::The files must all have the same PHP version. Found: ${version:-none}"
             exit 1

@@ -14,13 +14,12 @@ Builds the PHP binary that [BetterAltay](https://github.com/BetterAltayBedrock/B
 | `windows-x64` | Windows Server 2025, Visual Studio 2026 | tracing |
 | `linux-x64` | Ubuntu 22.04, needs glibc 2.35 or newer | tracing |
 | `linux-arm64` | Ubuntu 22.04, needs glibc 2.35 or newer | off |
-| `macos-arm64` | macOS 15 | off |
 
-Android and Intel Macs are not built.
+Android and macOS are not built. macOS will be added once the [`nethernet`](extensions/nethernet) extension supports it.
 
-### Why JIT is off on macOS and Linux arm64
+### Why JIT is off on Linux arm64
 
-It is a precaution, not a missing feature: JIT is compiled into those binaries and PHP 8.6 supports it there. PHP has two open bugs in the `tracing` mode on arm64 processors:
+It is a precaution, not a missing feature: JIT is compiled into that binary and PHP 8.6 supports it there. PHP has two open bugs in the `tracing` mode on arm64 processors:
 
 | Bug | What can happen |
 |---|---|
@@ -29,7 +28,7 @@ It is a precaution, not a missing feature: JIT is compiled into those binaries a
 
 On a server that means random crashes or damaged worlds. The x64 platforms use `tracing`.
 
-The tests of the arm64 binaries run with JIT off, so no JIT mode has been tested there. To try it anyway, change both lines in the `php.ini` next to the `php` binary, and do not use it in production:
+The tests of the arm64 binary run with JIT off, so no JIT mode has been tested there. To try it anyway, change both lines in the `php.ini` next to the `php` binary, and do not use it in production:
 
 ```ini
 opcache.jit=tracing
@@ -40,7 +39,7 @@ JIT can be turned on by default once PHP fixes both bugs and the thread test pas
 
 ## Install
 
-Download the archive for your platform from [Releases](https://github.com/BetterAltayBedrock/PHPBuild/releases) and extract it in the server folder. It creates `bin/php` on Windows and `bin/php7` on Linux and macOS, which is where BetterAltay's start scripts look for it.
+Download the archive for your platform from [Releases](https://github.com/BetterAltayBedrock/PHPBuild/releases) and extract it in the server folder. It creates `bin/php` on Windows and `bin/php7` on Linux, which is where BetterAltay's start scripts look for it.
 
 To confirm that a download was built by this repository:
 
@@ -63,13 +62,6 @@ sudo apt-get install autoconf automake bison cmake curl g++ git libtool-bin make
 build/unix/build.sh
 ```
 
-**macOS** needs the Xcode command line tools and Homebrew:
-
-```sh
-brew install autoconf automake cmake libtool nasm pkgconf
-build/unix/build.sh
-```
-
 The result goes to `out/bin`, and downloads, sources and logs to `work`. Neither path may contain spaces.
 
 ## What is inside
@@ -84,7 +76,7 @@ The result goes to `out/bin`, and downloads, sources and logs to `work`. Neither
 | `encoding` | Packet encoding | [`extensions/encoding`](extensions/encoding) |
 | `leveldb` | World storage | [`extensions/leveldb`](extensions/leveldb) |
 | `libdeflate` | Packet compression | [`extensions/libdeflate`](extensions/libdeflate) |
-| `nethernet` | Player connections. Not on macOS yet | [`extensions/nethernet`](extensions/nethernet) |
+| `nethernet` | Player connections | [`extensions/nethernet`](extensions/nethernet) |
 
 Extensions that ship with PHP are included as well: bcmath, curl, fileinfo, gd, gmp, mbstring, mysqli, openssl, PDO (MySQL and SQLite), sockets, sodium, sqlite3, zip and zlib, among others.
 
